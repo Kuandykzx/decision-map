@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карта решений</title>
+<meta name="claude:search" content="Личное приложение для работы с собственными убеждениями: база желаний, проблем, чувств, выгод и корней, связанных в граф. Человек добавляет желание или проблему, проходит анкету (подсознательная выгода, Immunity to Change, IFS, шаблон страха), агент предлагает диагноз и связи, человек принимает их и получает новое решение и тест-действие. Похоже на личную базу знаний или mind map о себе.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+:root{--bg:#f6f4ef;--fg:#1d1b17;--mut:#6c675d;--card:#fffdf8;--line:#e3ded3;--acc:#1f5f5b;--acc2:#b4532a;
+--wish:#1f5f5b;--problem:#b4532a;--emotion:#8a3b6b;--belief:#5a4fa8;--benefit:#c48a1c;--root:#4b3a2a;--action:#2f7a3d;--part:#3a6ea5}
+@media(prefers-color-scheme:dark){:root{--bg:#15140f;--fg:#ece7da;--mut:#a39d90;--card:#1f1d17;--line:#33302a;--acc:#6fc1b9;--acc2:#e8875a}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,"Segoe UI",Inter,Roboto,sans-serif;display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+claude-header,.top{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--card)}
+.top h1{font-size:16px;margin:0 8px 0 0;font-weight:650;letter-spacing:.2px}
+.tabs{display:flex;gap:4px;flex:1}
+.tabs button{border:1px solid transparent;background:transparent;padding:6px 10px;border-radius:8px;color:var(--mut)}
+.tabs button.on{background:var(--bg);border-color:var(--line);color:var(--fg)}
+.top .st{font-size:12px;color:var(--mut);white-space:nowrap}
+.btn{border:1px solid var(--line);background:var(--card);padding:7px 12px;border-radius:9px}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.s{font-size:13px;padding:5px 9px}
+.btn.d{color:var(--acc2)}
+.btn:disabled{opacity:.5;cursor:default}
+main{flex:1;min-height:0;display:flex;position:relative}
+.view{flex:1;min-width:0;display:none;overflow:auto}
+.view.on{display:block}
+#v-map.on{display:flex}
+.panel{width:380px;max-width:100%;border-left:1px solid var(--line);background:var(--card);overflow:auto;display:none;flex-direction:column}
+.panel.on{display:flex}
+@media(max-width:760px){
+  .top h1{display:none}
+  .top .st{display:none}
+  .tabs{overflow-x:auto;scrollbar-width:none}
+  .tabs button{padding:6px 8px;font-size:13px;white-space:nowrap}
+  .gfilter{display:none}
+  .panel{position:absolute;left:0;right:0;bottom:0;top:30%;width:auto;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18)}
+}
+</style>
+<claude-header class="top">
+  <h1>Карта решений</h1>
+  <nav class="tabs" id="tabs">
+    <button data-v="map" class="on">Карта</button>
+    <button data-v="list">Список</button>
+    <button data-v="roots">Корни</button>
+    <button data-v="add">+ Добавить</button>
+    <button data-v="agent">Агент</button>
+  </nav>
+  <span class="st" id="status">загрузка…</span>
+</claude-header>
+
+<main>
+
+<!-- ===== Карта ===== -->
+<style>
+#v-map{position:relative}
+#graph{flex:1;min-width:0;touch-action:none}
+#graph svg{width:100%;height:100%;display:block}
+.legend{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:6px;max-width:70%;pointer-events:none}
+.legend span{font-size:11px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:2px 8px;display:inline-flex;align-items:center;gap:5px}
+.legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.gfilter{position:absolute;right:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:60%}
+.gfilter button{font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--mut)}
+.gfilter button.on{color:var(--fg);border-color:var(--fg)}
+.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}
+.empty[hidden]{display:none}
+.empty div{max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
+.empty p{color:var(--mut);margin:8px 0 16px}
+.node-lbl{font-size:11px;fill:var(--fg);pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+.edge{stroke:var(--mut);stroke-opacity:.45;fill:none;pointer-events:none}
+.edge.blocks{stroke:var(--problem)}.edge.protects{stroke:var(--benefit)}.edge.tests{stroke:var(--action);stroke-dasharray:4 3}.edge.voice_of{stroke:var(--root)}
+.edge-lbl{font-size:9px;fill:var(--mut);pointer-events:none}
+.nd{cursor:pointer;stroke:var(--bg);stroke-width:2px}
+.nd.sel{stroke:var(--fg);stroke-width:3px}
+.nd.done{opacity:.45}
+</style>
+<section class="view on" id="v-map">
+  <div id="graph"></div>
+  <div class="gfilter" id="gfilter"></div>
+  <div class="legend" id="legend"></div>
+  <div class="empty" id="empty" hidden>
+    <div>
+      <strong>Карта пока пустая</strong>
+      <p>Добавь первое желание или проблему, или загрузи стартовый набор из наших разборов (корни, убеждения, выгоды и тесты) и дальше дополняй.</p>
+      <button class="btn p" id="seedBtn">Загрузить стартовый набор</button>
+      <button class="btn" data-go="add">Добавить своё</button>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Список ===== -->
+<style>
+#v-list{padding:12px}
+.lrow{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.lrow input{flex:1;min-width:160px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+.lrow select{padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer;display:flex;gap:10px;align-items:flex-start}
+.card:hover{border-color:var(--fg)}
+.dot{width:10px;height:10px;border-radius:50%;margin-top:6px;flex:none}
+.card .t{font-weight:600}
+.card .m{font-size:12px;color:var(--mut)}
+.chip{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:999px;padding:1px 7px;color:var(--mut);margin-right:4px}
+</style>
+<section class="view" id="v-list">
+  <div class="lrow">
+    <input id="q" placeholder="поиск по названию и заметке">
+    <select id="ftype"><option value="">все типы</option></select>
+    <select id="fstatus"><option value="">любой статус</option><option value="open">открыто</option><option value="working">в работе</option><option value="done">закрыто</option></select>
+  </div>
+  <div id="list"></div>
+</section>
+
+<!-- ===== Корни ===== -->
+<style>
+#v-roots{padding:12px}
+.root{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.root h3{margin:0 0 4px;font-size:15px}
+.root .m{font-size:13px;color:var(--mut)}
+.root ul{margin:8px 0 0;padding-left:18px;font-size:13px}
+.root li{cursor:pointer}
+.root li:hover{text-decoration:underline}
+.hint{color:var(--mut);font-size:13px;background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px}
+</style>
+<section class="view" id="v-roots">
+  <div class="hint">Корень — то, во что сходятся несколько проблем: чей голос, какое решение, в каком возрасте. Правило: спрашивать «на какой корень это похоже?» только после того, как найдена выгода, не раньше. Корень, вернувшийся три раза и больше, — показание к регрессии с живым ведущим.</div>
+  <div id="roots"></div>
+</section>
+
+<!-- ===== Добавить / анкета ===== -->
+<style>
+#v-add{padding:12px;max-width:760px;margin:0 auto}
+.wiz{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.wiz h2{font-size:17px;margin:0 0 6px}
+.wiz .sub{color:var(--mut);font-size:13px;margin-bottom:14px}
+.row{margin-bottom:12px}
+.row label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+.row input,.row textarea,.row select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.row textarea{min-height:76px;resize:vertical}
+.choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.choices button{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px;text-align:left}
+.choices button.on{border-color:var(--acc);background:var(--card)}
+.choices small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.qa{border-left:3px solid var(--line);padding:8px 12px;margin-bottom:10px}
+.qa .qq{font-weight:600}
+.qa .qh{font-size:12px;color:var(--mut);margin:2px 0 6px}
+.qa textarea{width:100%;min-height:64px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);resize:vertical}
+.qa.ans{border-left-color:var(--acc)}
+.qa.cur{border-left-color:var(--acc2)}
+.prog{font-size:12px;color:var(--mut);margin-bottom:10px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.diag{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:14px;white-space:pre-wrap}
+.diag h4{margin:0 0 6px;font-size:14px}
+.prop{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
+.prop input{margin-top:4px}
+.prop .ty{font-size:11px;color:var(--mut)}
+.err{color:var(--acc2);font-size:13px;margin-top:8px}
+</style>
+<section class="view" id="v-add">
+  <div class="wiz" id="wiz"></div>
+</section>
+
+<!-- ===== Агент ===== -->
+<style>
+#v-agent{padding:12px;max-width:760px;margin:0 auto}
+.chat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;min-height:200px}
+.msg{padding:8px 10px;border-radius:10px;margin-bottom:8px;white-space:pre-wrap}
+.msg.u{background:var(--bg);margin-left:20%}
+.msg.a{border:1px solid var(--line);margin-right:10%}
+.ask{display:flex;gap:8px;margin-top:10px}
+.ask textarea{flex:1;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--card);min-height:60px}
+</style>
+<section class="view" id="v-agent">
+  <div class="hint">Агент видит всю карту (названия, типы, связи) и методику: подсознательная выгода, TAUBA, Immunity to Change, IFS, шаблон страха. Спрашивай о связях, корнях, что разобрать следующим. Это не терапия и не замена живого ведущего.</div>
+  <div class="chat" id="chat"><div class="msg a">Что хочешь посмотреть на карте?</div></div>
+  <div class="ask"><textarea id="askTxt" placeholder="например: какие проблемы сходятся в один корень? что мне тестировать на этой неделе?"></textarea><button class="btn p" id="askBtn">Спросить</button></div>
+</section>
+
+<!-- ===== Панель узла ===== -->
+<style>
+.ph{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.ph .ty{font-size:12px;color:var(--mut);flex:1}
+.pb{padding:12px;display:flex;flex-direction:column;gap:12px}
+.pb input.title{width:100%;font-weight:650;font-size:16px;padding:8px;border:1px solid transparent;border-radius:8px;background:transparent}
+.pb input.title:focus{border-color:var(--line);background:var(--bg)}
+.pb textarea{width:100%;min-height:90px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);resize:vertical}
+.pb h4{margin:0 0 6px;font-size:13px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.4px}
+.lnk{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:14px}
+.lnk .rel{font-size:11px;color:var(--mut);min-width:86px}
+.lnk a{flex:1;cursor:pointer}
+.lnk a:hover{text-decoration:underline}
+.lnk button{background:none;border:0;color:var(--mut);font-size:16px;padding:0 4px}
+.addlnk{display:flex;gap:6px;flex-wrap:wrap}
+.addlnk select{flex:1;min-width:120px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.sess{font-size:13px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px}
+.sess summary{cursor:pointer;color:var(--mut)}
+.sess .diagtxt{white-space:pre-wrap;margin-top:6px}
+.kv{font-size:13px}.kv b{color:var(--mut);font-weight:600}
+</style>
+<aside class="panel" id="panel">
+  <div class="ph"><span class="ty" id="pType"></span><button class="btn s" id="pDiag">Разобрать</button><button class="btn s d" id="pDel">Удалить</button><button class="btn s" id="pClose">✕</button></div>
+  <div class="pb" id="pBody"></div>
+</aside>
+
+</main>
+
+<script>
+/* ============ константы ============ */
+const TYPES = {
+  wish:    {n:'Желание',   c:'var(--wish)',    d:'цель, хочу и нет'},
+  problem: {n:'Проблема',  c:'var(--problem)', d:'блок, симптом, не хочу и есть'},
+  emotion: {n:'Чувство',   c:'var(--emotion)', d:'страх, стыд, вина, зависть'},
+  belief:  {n:'Убеждение', c:'var(--belief)',  d:'решение, допущение «если…, то…»'},
+  benefit: {n:'Выгода',    c:'var(--benefit)', d:'от чего защищает'},
+  root:    {n:'Корень',    c:'var(--root)',    d:'чей голос, какой возраст'},
+  action:  {n:'Действие',  c:'var(--action)',  d:'тест, подтверждение делом'},
+  part:    {n:'Часть',     c:'var(--part)',    d:'IFS: менеджер, пожарный, изгнанник'}
+};
+const RELS = {
+  blocks:'блокирует', protects:'защищает от', causes:'вызывает', feeds:'питает',
+  same_root:'общий корень', voice_of:'голосом', tests:'тестирует', part_of:'часть'
+};
+const STATUS = {open:'открыто', working:'в работе', done:'закрыто'};
+
+/* ============ состояние ============ */
+const S = { nodes:new Map(), edges:new Map(), sessions:new Map(), sel:null, view:'map', db:null, col:null, sample:null, uid:null, online:false, typeFilter:new Set() };
+const $ = s => document.querySelector(s);
+const uid = p => p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const setStatus = t => { $('#status').textContent = t; };
+
+/* ============ хранение ============ */
+async function initStore(){
+  let timer = setTimeout(()=>{ if(!S.online){ setStatus('не удалось подключить хранилище — данные не сохранятся'); afterLoad(); } }, 10000);
+  try{
+    if(!window.claude?.use) throw new Error('no runtime');
+    const [db,user] = await Promise.all([claude.use('db'), claude.use('user')]);
+    if(!db||!user) throw new Error('no db');
+    S.uid = await user.id();
+    S.db = db; S.col = db.collection('data/users/'+S.uid);
+    let first = true;
+    S.col.onSnapshot(snap=>{
+      clearTimeout(timer);
+      S.nodes.clear(); S.edges.clear(); S.sessions.clear();
+      for(const d of snap.docs){ const v=d.data(); const o={...v,id:d.id};
+        if(v.kind==='node') S.nodes.set(d.id,o); else if(v.kind==='edge') S.edges.set(d.id,o); else if(v.kind==='session') S.sessions.set(d.id,o); }
+      S.online = true; setStatus(snap.metadata?.fromCache ? 'из кэша' : 'сохранено');
+      if(first){ first=false; afterLoad(); } else render();
+    }, err=>{ clearTimeout(timer); setStatus('ошибка хранилища: '+(err?.message||err)); afterLoad(); });
+  }catch(e){ clearTimeout(timer); setStatus('локальный режим — данные не сохранятся'); afterLoad(); }
+}
+async function put(obj){
+  const o = {...obj, updated: Date.now()}; if(!o.created) o.created = o.updated;
+  const map = o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions;
+  map.set(o.id,o);
+  if(S.col){ try{ setStatus('сохраняю…'); await S.col.doc(o.id).set(o); setStatus('сохранено'); }catch(e){ setStatus('не сохранилось: '+(e?.message||e)); } }
+  render(); return o;
+}
+async function del(id){
+  S.nodes.delete(id); S.edges.delete(id); S.sessions.delete(id);
+  if(S.col){ try{ await S.col.doc(id).delete(); }catch(e){ setStatus('не удалилось: '+(e?.message||e)); } }
+  render();
+}
+async function delNode(id){
+  const es=[...S.edges.values()].filter(e=>e.from===id||e.to===id);
+  for(const e of es) await del(e.id);
+  await del(id); if(S.sel===id) select(null);
+}
+function addNode(type,title,note='',meta={}){ return put({kind:'node',id:uid('n'),type,title:title.trim(),note,status:'open',...meta}); }
+function addEdge(from,to,rel,note=''){
+  if(!from||!to||from===to) return null;
+  for(const e of S.edges.values()) if(e.from===from&&e.to===to&&e.rel===rel) return e;
+  return put({kind:'edge',id:uid('e'),from,to,rel,note});
+}
+function afterLoad(){ S.loaded=true; render(); initSample().then(()=>{ if(S.view==='add') wiz.renderWiz(); }); }
+async function initSample(){ try{ if(window.claude?.use){ S.sample = await claude.use('sample'); } }catch(e){} }
+
+/* ============ навигация ============ */
+function go(v){ S.view=v; document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on', x.id==='v-'+v));
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
+  $('#panel').classList.toggle('on', !!S.sel && (v==='map'||v==='list'||v==='roots'));
+  if(v==='map') setTimeout(()=>graph.resize(),0); }
+$('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) go(b.dataset.v); });
+document.addEventListener('click',e=>{ const g=e.target.closest('[data-go]'); if(g) go(g.dataset.go); });
+
+/* ============ рендер ============ */
+function degree(id){ let n=0; for(const e of S.edges.values()) if(e.from===id||e.to===id) n++; return n; }
+function render(){
+  $('#empty').hidden = !S.loaded || S.nodes.size>0;
+  renderLegend(); graph.update(); renderList(); renderRoots(); renderPanel(); renderWizTypes();
+}
+function renderLegend(){
+  $('#legend').innerHTML = Object.entries(TYPES).map(([k,t])=>`<span><i style="background:${t.c}"></i>${t.n}</span>`).join('');
+  $('#gfilter').innerHTML = Object.entries(TYPES).map(([k,t])=>`<button data-t="${k}" class="${S.typeFilter.size&&!S.typeFilter.has(k)?'':'on'}">${t.n}</button>`).join('');
+}
+$('#gfilter').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; const t=b.dataset.t;
+  if(S.typeFilter.has(t)) S.typeFilter.delete(t); else S.typeFilter.add(t);
+  if(S.typeFilter.size===Object.keys(TYPES).length) S.typeFilter.clear();
+  render(); });
+function visible(n){ return !S.typeFilter.size || S.typeFilter.has(n.type); }
+
+/* ---- граф ---- */
+const graph = (()=>{
+  const el = $('#graph'); let svg, g, gL, gE, gN, gT, sim, linkSel, nodeSel, lblSel, elblSel, W=0, H=0, zoom;
+  function init(){
+    svg = d3.select(el).append('svg'); g = svg.append('g'); gL=g.append('g'); gE=g.append('g'); gN=g.append('g'); gT=g.append('g');
+    svg.append('defs').append('marker').attr('id','arr').attr('viewBox','0 -4 8 8').attr('refX',14).attr('markerWidth',7).attr('markerHeight',7).attr('orient','auto')
+      .append('path').attr('d','M0,-3L8,0L0,3').attr('fill','var(--mut)').attr('opacity',.6);
+    zoom = d3.zoom().scaleExtent([.25,3]).on('zoom',ev=>g.attr('transform',ev.transform)); svg.call(zoom);
+    svg.on('click',ev=>{ if(ev.target===svg.node()) select(null); });
+    sim = d3.forceSimulation().force('link',d3.forceLink().id(d=>d.id).distance(l=>l.rel==='same_root'?70:95).strength(.6))
+      .force('charge',d3.forceManyBody().strength(-260)).force('collide',d3.forceCollide(26)).on('tick',tick);
+    resize(); window.addEventListener('resize',resize);
+  }
+  function resize(){ W=el.clientWidth; H=el.clientHeight; if(sim) sim.force('center',d3.forceCenter(W/2,H/2)).alpha(.3).restart(); }
+  let cache = new Map();
+  function update(){
+    if(!svg) return;
+    const nodes=[...S.nodes.values()].filter(visible).map(n=>{ const c=cache.get(n.id)||{}; const o=Object.assign(c,n); cache.set(n.id,o); return o; });
+    const ids=new Set(nodes.map(n=>n.id));
+    const links=[...S.edges.values()].filter(e=>ids.has(e.from)&&ids.has(e.to)).map(e=>({...e,source:e.from,target:e.to}));
+    linkSel = gL.selectAll('path.edge').data(links,d=>d.id);
+    linkSel.exit().remove();
+    linkSel = linkSel.enter().append('path').attr('class',d=>'edge '+d.rel).attr('marker-end','url(#arr)').merge(linkSel).attr('class',d=>'edge '+d.rel);
+    elblSel = gE.selectAll('text.edge-lbl').data(links,d=>d.id);
+    elblSel.exit().remove();
+    elblSel = elblSel.enter().append('text').attr('class','edge-lbl').attr('text-anchor','middle').merge(elblSel).text(d=>RELS[d.rel]||d.rel);
+    nodeSel = gN.selectAll('circle.nd').data(nodes,d=>d.id);
+    nodeSel.exit().remove();
+    nodeSel = nodeSel.enter().append('circle').attr('class','nd').on('click',(ev,d)=>{ev.stopPropagation();select(d.id);})
+      .call(d3.drag().on('start',(ev,d)=>{ if(!ev.active) sim.alphaTarget(.3).restart(); d.fx=d.x; d.fy=d.y; })
+        .on('drag',(ev,d)=>{ d.fx=ev.x; d.fy=ev.y; }).on('end',(ev,d)=>{ if(!ev.active) sim.alphaTarget(0); d.fx=null; d.fy=null; }))
+      .merge(nodeSel).attr('r',d=>8+Math.min(10,degree(d.id)*1.6)).attr('fill',d=>TYPES[d.type]?.c||'#888')
+      .attr('class',d=>'nd'+(S.sel===d.id?' sel':'')+(d.status==='done'?' done':''));
+    lblSel = gT.selectAll('text.node-lbl').data(nodes,d=>d.id);
+    lblSel.exit().remove();
+    lblSel = lblSel.enter().append('text').attr('class','node-lbl').attr('text-anchor','middle').merge(lblSel)
+      .text(d=>d.title.length>28?d.title.slice(0,27)+'…':d.title);
+    sim.nodes(nodes); sim.force('link').links(links); sim.alpha(.5).restart();
+  }
+  function tick(){
+    if(!linkSel||!nodeSel) return;
+    linkSel.attr('d',d=>`M${d.source.x},${d.source.y}L${d.target.x},${d.target.y}`);
+    elblSel.attr('x',d=>(d.source.x+d.target.x)/2).attr('y',d=>(d.source.y+d.target.y)/2-3);
+    nodeSel.attr('cx',d=>d.x).attr('cy',d=>d.y);
+    lblSel.attr('x',d=>d.x).attr('y',d=>d.y+22+Math.min(10,degree(d.id)*1.6)*.6);
+  }
+  function focus(id){ const n=cache.get(id); if(!n||!svg) return; svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity.translate(W/2-n.x*1.2,H/2-n.y*1.2).scale(1.2)); }
+  return {init,update,resize,focus};
+})();
+
+/* ---- список ---- */
+function renderList(){
+  const q=$('#q').value.trim().toLowerCase(), ft=$('#ftype').value, fs=$('#fstatus').value;
+  const sel=$('#ftype'); if(sel.options.length===1) for(const [k,t] of Object.entries(TYPES)){ const o=document.createElement('option'); o.value=k; o.textContent=t.n; sel.appendChild(o); }
+  const items=[...S.nodes.values()].filter(n=>(!ft||n.type===ft)&&(!fs||(n.status||'open')===fs)&&(!q||(n.title+' '+(n.note||'')).toLowerCase().includes(q)))
+    .sort((a,b)=>(b.updated||0)-(a.updated||0));
+  $('#list').innerHTML = items.length? items.map(n=>`<div class="card" data-id="${n.id}"><i class="dot" style="background:${TYPES[n.type]?.c}"></i><div><div class="t">${esc(n.title)}</div><div class="m"><span class="chip">${TYPES[n.type]?.n}</span><span class="chip">${STATUS[n.status||'open']}</span>${degree(n.id)} связей${n.note?' · '+esc(n.note.slice(0,90)):''}</div></div></div>`).join('')
+    : '<div class="hint">Пусто. Добавь желание или проблему.</div>';
+}
+['#q','#ftype','#fstatus'].forEach(s=>$(s).addEventListener('input',renderList));
+$('#list').addEventListener('click',e=>{ const c=e.target.closest('.card'); if(c){ select(c.dataset.id); } });
+
+/* ---- корни ---- */
+function renderRoots(){
+  const roots=[...S.nodes.values()].filter(n=>n.type==='root');
+  const box=$('#roots');
+  if(!roots.length){ box.innerHTML='<div class="hint">Корней пока нет. Они появляются из разборов — когда на вопрос «кто решил, чьим голосом» приходит ответ.</div>'; return; }
+  box.innerHTML = roots.map(r=>{
+    const linked=[...S.edges.values()].filter(e=>e.to===r.id||e.from===r.id).map(e=>S.nodes.get(e.from===r.id?e.to:e.from)).filter(Boolean);
+    const probs=linked.filter(n=>n.type!=='root');
+    return `<div class="root"><h3>${esc(r.title)}</h3><div class="m">${esc(r.note||'')}</div><div class="m" style="margin-top:6px">${probs.length} связанных · ${probs.length>=3?'<b style="color:var(--acc2)">вернулся 3+ раза — показание к регрессии с ведущим</b>':''}</div><ul>${probs.map(n=>`<li data-id="${n.id}"><span class="chip">${TYPES[n.type]?.n}</span>${esc(n.title)}</li>`).join('')}</ul></div>`;
+  }).join('');
+}
+$('#roots').addEventListener('click',e=>{ const li=e.target.closest('li[data-id]'); if(li) select(li.dataset.id); });
+
+/* ---- панель узла ---- */
+function select(id){ S.sel=id; $('#panel').classList.toggle('on',!!id && S.view!=='add' && S.view!=='agent'); graph.update(); renderPanel(); if(id&&S.view==='map') graph.focus(id); if(id&&S.view!=='map'&&S.view!=='add') go('map'); }
+$('#pClose').onclick=()=>select(null);
+$('#pDel').onclick=()=>{ if(S.sel) delNode(S.sel); };
+$('#pDiag').onclick=()=>{ if(S.sel){ wiz.start(S.sel); go('add'); } };
+function renderPanel(){
+  const n=S.nodes.get(S.sel); const body=$('#pBody');
+  if(!n){ body.innerHTML=''; return; }
+  if(body.contains(document.activeElement) && body.dataset.id===n.id) return;
+  body.dataset.id=n.id;
+  $('#pType').textContent = TYPES[n.type]?.n+' · '+new Date(n.created||Date.now()).toLocaleDateString('ru');
+  const links=[...S.edges.values()].filter(e=>e.from===n.id||e.to===n.id);
+  const sessions=[...S.sessions.values()].filter(s=>s.nodeId===n.id).sort((a,b)=>b.created-a.created);
+  const others=[...S.nodes.values()].filter(x=>x.id!==n.id).sort((a,b)=>a.title.localeCompare(b.title));
+  body.innerHTML = `
+    <input class="title" id="pTitle" value="${esc(n.title)}">
+    <div class="row" style="margin:0"><select id="pStatus">${Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${(n.status||'open')===k?'selected':''}>${v}</option>`).join('')}</select></div>
+    <textarea id="pNote" placeholder="заметка: контекст, формулировка, что нашёл">${esc(n.note||'')}</textarea>
+    ${n.meta_decision?`<div class="kv"><b>Новое решение:</b> ${esc(n.meta_decision)}</div>`:''}
+    ${n.meta_test?`<div class="kv"><b>Тест:</b> ${esc(n.meta_test)}</div>`:''}
+    <div><h4>Связи</h4>${links.length?links.map(e=>{ const out=e.from===n.id; const o=S.nodes.get(out?e.to:e.from); if(!o) return ''; return `<div class="lnk"><span class="rel">${out?'':'← '}${RELS[e.rel]||e.rel}${out?' →':''}</span><a data-id="${o.id}"><i class="dot" style="background:${TYPES[o.type]?.c};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px"></i>${esc(o.title)}</a><button data-del="${e.id}" title="убрать связь">×</button></div>`; }).join(''):'<div class="kv">пока нет</div>'}
+      <div class="addlnk" style="margin-top:8px"><select id="lkRel">${Object.entries(RELS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><select id="lkTo"><option value="">— узел —</option>${others.map(o=>`<option value="${o.id}">${esc(TYPES[o.type]?.n)}: ${esc(o.title)}</option>`).join('')}</select><button class="btn s" id="lkAdd">Связать</button></div></div>
+    <div><h4>Разборы (${sessions.length})</h4>${sessions.map(s=>`<details class="sess"><summary>${esc(METHODS[s.method]?.n||s.method)} · ${new Date(s.created).toLocaleDateString('ru')}</summary><div class="diagtxt">${esc(s.summary||'')}</div>${s.answers?`<div class="diagtxt" style="color:var(--mut)">${Object.entries(s.answers).map(([k,v])=>'— '+esc(k)+': '+esc(v)).join('\n')}</div>`:''}</details>`).join('')||'<div class="kv">ещё не разбирался — нажми «Разобрать»</div>'}</div>
+    <div class="acts"><button class="btn s" id="pSave">Сохранить</button></div>`;
+  body.querySelector('#pSave').onclick=()=>{ put({...n,title:body.querySelector('#pTitle').value.trim()||n.title,note:body.querySelector('#pNote').value,status:body.querySelector('#pStatus').value}); };
+  body.querySelector('#pStatus').onchange=()=>{ put({...n,status:body.querySelector('#pStatus').value}); };
+  body.querySelector('#lkAdd').onclick=()=>{ const to=body.querySelector('#lkTo').value; if(to){ addEdge(n.id,to,body.querySelector('#lkRel').value); } };
+  body.querySelectorAll('a[data-id]').forEach(a=>a.onclick=()=>select(a.dataset.id));
+  body.querySelectorAll('button[data-del]').forEach(b=>b.onclick=()=>del(b.dataset.del));
+}
+
+/* ============ анкеты ============ */
+const METHODS = {
+  vygoda_wish: { n:'Подсознательная выгода (хочу и нет)', for:['wish'], steps:[
+    {k:'situation', q:'Когда в последний раз ты упирался в это? Кто был рядом, где это в теле?', h:'Проблема фиксируется как сцена, не как тема. Если тело спокойно — это задача, а не проблема.'},
+    {k:'need', q:'Чего это желание на самом деле про? Для чего оно?', h:'Переспроси себя, пока ответ не станет состоянием, а не вещью: «быть своим», «быть автором», «не доказывать». Если в ответе есть зритель — назови, кто.'},
+    {k:'strategy', q:'К чему тебя вынуждает то, что этого нет? Что делаешь, терпишь, на что соглашаешься?'},
+    {k:'worst', q:'Представь: получилось. Это уже случилось. Что в этом самое неприятное?', h:'Вход для желаний — через цену получения, а не через «плюсы отсутствия».'},
+    {k:'demand', q:'Что тогда придётся делать? Кому отказать? Что про себя узнать?'},
+    {k:'eyes', q:'Перед кем? Если никто не узнает — остаётся ли это неприятное?', h:'Если без зрителя тихо — проблема в глазах, а не в вещи.'},
+    {k:'cost', q:'Сколько тебе стоит в месяц то, что этого нет? Деньгами, временем, здоровьем.'},
+    {k:'who', q:'Кто решил, что безопаснее не иметь? Сколько тебе было лет? Чьим голосом это звучит?'},
+  ]},
+  vygoda_problem: { n:'Подсознательная выгода (не хочу и есть)', for:['problem','emotion'], steps:[
+    {k:'situation', q:'Когда в последний раз это было? Кто рядом, где в теле?', h:'Если это усталость после месяцев без результата — сначала ресурс, потом разбор.'},
+    {k:'blocks', q:'Чего тебе не позволяет делать эта проблема? Какие желания блокирует?'},
+    {k:'strategy', q:'К чему вынуждает? Что делаешь, терпишь из-за неё?'},
+    {k:'plus', q:'Какие плюсы у этой проблемы? Что она позволяет не делать? От чего защищает?', h:'«Пока у меня это есть, можно не…»'},
+    {k:'change', q:'Что изменится, если она пройдёт? Что потребуется от тебя?', h:'Ответ должен сойтись с предыдущим — это один страх с двух сторон.'},
+    {k:'eyes', q:'Перед кем? Если никто не узнает — остаётся?'},
+    {k:'who', q:'Кто решил, что для этого нужна эта проблема? Сколько лет? Чей голос?'},
+  ]},
+  kegan: { n:'Immunity to Change (Kegan & Lahey)', for:['wish','problem'], steps:[
+    {k:'c1', q:'Колонка 1. Обязательство про себя: что ты делаешь или перестаёшь делать, чтобы это пришло?', h:'Не результат, а поведение. Цифры остаются измерителем.'},
+    {k:'c2', q:'Колонка 2. Что ты реально делаешь или не делаешь вместо этого? 5–7 поступков за последние недели.', h:'Только поступки, не чувства.'},
+    {k:'worry', q:'Ящик тревоги. Представь, что делаешь противоположное колонке 2 — как понедельник. Чего ты боишься?'},
+    {k:'c4', q:'Колонка 4. Большое допущение: «я считаю, что если…, то…»', h:'Правило, принятое за факт. Агент предложит колонку 3 (скрытое обязательство) из ящика тревоги.'},
+    {k:'bio', q:'Биография допущения: где ты впервые узнал, что это так? Одной фразой.'},
+  ]},
+  ifs: { n:'IFS: разговор с частью', for:['emotion','problem','part'], steps:[
+    {k:'find', q:'Где это в теле? Найди и побудь с этим.'},
+    {k:'flesh', q:'Как эта часть выглядит, сколько ей лет, что она говорит?'},
+    {k:'feel', q:'Как ты к ней относишься? Если со злостью или стыдом — это говорит другая часть; попроси её отойти. Работа только из любопытства.'},
+    {k:'job', q:'Спроси её: что ты для меня делаешь? Сколько ты это делаешь? Что случится, если перестанешь?'},
+    {k:'fear', q:'Чего ты боишься, если отпустишь? (это указывает на изгнанника)'},
+    {k:'age', q:'Спроси: сколько мне лет, по-твоему? Скажи ей, сколько на самом деле.'},
+  ]},
+  fear: { n:'Шаблон страха', for:['emotion','problem','wish'], steps:[
+    {k:'trigger', q:'Если [что произойдёт]…', h:'триггер'},
+    {k:'catastrophe', q:'…то [что случится]…', h:'катастрофа. Если беспокойство без конца — спрашивай «и тогда что?» пока не появится конец'},
+    {k:'verdict', q:'…значит я [кто]…', h:'вердикт, самое обидное слово о себе — это и есть Н/С'},
+    {k:'eyes', q:'…в глазах [кого]…', h:'если убрать зрителя и страх уходит — это стыд'},
+    {k:'voice', q:'…голосом [чьим].', h:'папы, мамы, своё решение в N лет'},
+  ]},
+};
+
+const wiz = (()=>{
+  const box=$('#wiz'); let st=null; // {nodeId, type, method, i, answers, diag, pending}
+  function start(nodeId){ const n=S.nodes.get(nodeId); st={nodeId, type:n?.type||'wish', method:null, i:0, answers:{}, diag:null, title:n?.title||''}; renderWiz(); }
+  function fresh(){ st=null; renderWiz(); }
+  function renderWiz(){
+    if(!st){ // шаг 0: что добавляем
+      box.innerHTML=`<h2>Что добавить</h2><div class="sub">Один разбор — одна проблема. Если по ходу всплывает вторая — запиши её отдельно и поставь на паузу.</div>
+        <div class="choices" id="tchoice">${Object.entries(TYPES).map(([k,t])=>`<button data-t="${k}"><b>${t.n}</b><small>${t.d}</small></button>`).join('')}</div>
+        <div class="row" style="margin-top:12px"><label>Название (одной фразой, как сцена: «плачу аренду и хочу плакать», а не «квартира»)</label><input id="nTitle"></div>
+        <div class="row"><label>Заметка (необязательно)</label><textarea id="nNote"></textarea></div>
+        <div class="acts"><button class="btn p" id="nCreate">Создать</button><button class="btn" id="nCreateDiag">Создать и разобрать</button></div><div class="err" id="nErr"></div>`;
+      let t='wish'; const ch=box.querySelector('#tchoice'); ch.querySelector('[data-t=wish]').classList.add('on');
+      ch.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; t=b.dataset.t; ch.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); };
+      const create=async(diag)=>{ const title=box.querySelector('#nTitle').value.trim(); if(!title){ box.querySelector('#nErr').textContent='Нужно название'; return; }
+        const n=await addNode(t,title,box.querySelector('#nNote').value); if(diag) start(n.id); else { select(n.id); go('map'); } };
+      box.querySelector('#nCreate').onclick=()=>create(false); box.querySelector('#nCreateDiag').onclick=()=>create(true);
+      return;
+    }
+    if(!st.method){ // шаг 1: метод
+      const ms=Object.entries(METHODS).filter(([k,m])=>m.for.includes(st.type));
+      box.innerHTML=`<h2>${esc(st.title)}</h2><div class="sub">Каким способом разбираем? Для «хочу и нет» вход через цену получения; для «не хочу и есть» — через плюсы симптома; Kegan — когда есть цель и ты сам себе мешаешь; IFS — когда есть чувство в теле; шаблон страха — когда беспокойство без конца.</div>
+        <div class="choices" id="mchoice">${ms.map(([k,m])=>`<button data-m="${k}"><b>${m.n}</b><small>${m.steps.length} вопросов</small></button>`).join('')}</div>
+        <div class="acts"><button class="btn" id="wBack">← назад</button></div>`;
+      box.querySelector('#mchoice').onclick=e=>{ const b=e.target.closest('button'); if(b){ st.method=b.dataset.m; st.i=0; renderWiz(); } };
+      box.querySelector('#wBack').onclick=()=>{ select(st.nodeId); fresh(); };
+      return;
+    }
+    const m=METHODS[st.method]; const done=st.i>=m.steps.length;
+    box.innerHTML=`<h2>${esc(st.title)}</h2><div class="sub">${m.n}</div><div class="prog">${Math.min(st.i,m.steps.length)} из ${m.steps.length} · отвечай первое, что приходит, не фильтруя</div>
+      <div id="qs">${m.steps.map((s,idx)=> idx<st.i ? `<div class="qa ans"><div class="qq">${esc(s.q)}</div><div>${esc(st.answers[s.k]||'—')}</div></div>`
+        : idx===st.i ? `<div class="qa cur"><div class="qq">${esc(s.q)}</div>${s.h?`<div class="qh">${esc(s.h)}</div>`:''}<textarea id="ans" autofocus></textarea><div class="acts"><button class="btn p" id="next">Дальше</button>${idx>0?'<button class="btn" id="prev">← назад</button>':''}<button class="btn" id="skipTo">Пропустить к диагностике</button></div></div>` : '').join('')}</div>
+      ${done?`<div class="acts"><button class="btn p" id="diagBtn" ${S.sample?'':'disabled'}>Диагностика агентом</button><button class="btn" id="saveOnly">Сохранить ответы без агента</button><button class="btn" id="prev2">← назад</button></div>${S.sample?'':'<div class="err">Агент недоступен в этом просмотре — ответы можно сохранить.</div>'}`:''}
+      <div id="diagBox"></div>`;
+    if(!done){ const ta=box.querySelector('#ans'); ta.value=st.answers[m.steps[st.i].k]||''; ta.focus();
+      box.querySelector('#next').onclick=()=>{ st.answers[m.steps[st.i].k]=ta.value.trim(); st.i++; renderWiz(); };
+      box.querySelector('#prev')&&(box.querySelector('#prev').onclick=()=>{ st.answers[m.steps[st.i].k]=ta.value.trim(); st.i--; renderWiz(); });
+      box.querySelector('#skipTo').onclick=()=>{ st.answers[m.steps[st.i].k]=ta.value.trim(); st.i=m.steps.length; renderWiz(); };
+      ta.onkeydown=e=>{ if((e.metaKey||e.ctrlKey)&&e.key==='Enter') box.querySelector('#next').click(); };
+    } else {
+      box.querySelector('#prev2').onclick=()=>{ st.i=m.steps.length-1; renderWiz(); };
+      box.querySelector('#saveOnly').onclick=async()=>{ await put({kind:'session',id:uid('s'),nodeId:st.nodeId,method:st.method,answers:st.answers,summary:''}); select(st.nodeId); fresh(); go('map'); };
+      box.querySelector('#diagBtn').onclick=diagnose;
+      if(st.diag) renderDiag();
+    }
+  }
+  function graphContext(){
+    const ns=[...S.nodes.values()].map(n=>`${n.id} [${TYPES[n.type]?.n}] ${n.title}${n.note?' — '+n.note.slice(0,80):''}`).join('\n');
+    const es=[...S.edges.values()].map(e=>`${e.from} -${e.rel}-> ${e.to}`).join('\n');
+    return `УЗЛЫ (id [тип] название):\n${ns||'(пусто)'}\n\nСВЯЗИ:\n${es||'(пусто)'}`;
+  }
+  const METHOD_RULES = `Ты ведущий по методике поиска подсознательной причины (авторская методичка) с дополнениями из Immunity to Change (Kegan & Lahey), IFS (Шварц) и шаблона страха. Работаешь на русском, коротко, без жалости и без лекций, обращаешься на «ты». Не диагностируешь клинически, не даёшь медицинских советов.
+Логика: выгода = f(проблема)(потребность)(стратегия)(страх)(цена решения)(автор). Проверка: «плюсы проблемы» и «что потребуется, если уйдёт» должны сойтись в один страх; если не сходятся — выгода не найдена, скажи об этом и задай один уточняющий вопрос.
+Н/С (негативное самоопределение) — самое обидное слово о себе в триггерной ситуации («лох», «отверженный», «предатель», «не заслужил»).
+Шаблон страха: если [триггер] → то [катастрофа] → значит я [вердикт] → в глазах [кого] → голосом [чьим]. Беспокойство — страх с незаполненной катастрофой.
+Kegan: колонка 3 (скрытое обязательство) выводится из ящика тревоги как «я также обязан себе не…»; колонка 4 — допущение «если…, то…»; допущение тестируют маленьким безопасным действием с записанным ожиданием, не опровергают словами.
+IFS: у каждой части позитивное намерение; к изгнаннику не идут без разрешения защитников; защитники часто застыли в возрасте появления.
+Типы узлов: wish, problem, emotion, belief, benefit, root, action, part. Связи: blocks (блокирует), protects (защищает от), causes (вызывает), feeds (питает), same_root (общий корень), voice_of (голосом), tests (тестирует), part_of (часть).
+Правила: один разбор — одна проблема. Корень предлагай только после найденной выгоды; если на карте уже есть похожий корень — ссылайся на его id, не создавай дубль. Новое решение формулируй с дуальностью («могу быть и таким, и таким») и с теми же потребностями, но без условия иметь проблему. Тест — одно действие в течение недели с ожидаемым результатом по допущению. Если человек в остром горе или кризисе — не разбирай, скажи, что сейчас не время, и предложи вернуться позже.`;
+  async function diagnose(){
+    if(!S.sample) return; const btn=box.querySelector('#diagBtn'); btn.disabled=true; btn.textContent='Думаю…';
+    const m=METHODS[st.method]; const n=S.nodes.get(st.nodeId);
+    const qa=m.steps.map(s=>`В: ${s.q}\nО: ${st.answers[s.k]||'—'}`).join('\n\n');
+    const prompt=`${METHOD_RULES}
+
+ТЕКУЩАЯ КАРТА ЧЕЛОВЕКА:
+${graphContext()}
+
+РАЗБИРАЕМЫЙ УЗЕЛ: ${n.id} [${TYPES[n.type]?.n}] ${n.title}${n.note?'\nЗаметка: '+n.note:''}
+МЕТОД: ${m.n}
+
+ОТВЕТЫ:
+${qa}
+
+Верни ТОЛЬКО JSON без пояснений, такой формы:
+{"summary":"3–6 коротких абзацев: что нашлось — потребность, стратегия, выгода (от чего защищает), цена решения, сошлись ли; Н/С; шаблон страха одной строкой; кто решил/чей голос; что благодарить. Обращение на ты.",
+ "ns":"негативное самоопределение одним-двумя словами или пустая строка",
+ "assumption":"большое допущение: если …, то … (или пустая строка)",
+ "new_decision":"новое решение от первого лица, 3–6 предложений, с дуальностью",
+ "test":"одно конкретное действие на неделю + что ожидается по допущению",
+ "nodes":[{"tmp":"a","type":"emotion|belief|benefit|root|action|part","title":"короткое название","note":"1–2 предложения"}],
+ "edges":[{"from":"<id существующего узла или tmp>","to":"<id или tmp>","rel":"blocks|protects|causes|feeds|same_root|voice_of|tests|part_of"}],
+ "next_question":"один вопрос, если чего-то не хватает, иначе пустая строка"}
+Создавай не больше 6 новых узлов; обязательно свяжи разбираемый узел (${n.id}) с найденной выгодой и убеждением; если подходит существующий корень — свяжи с ним по id.`;
+    try{
+      const v=await S.sample.json(prompt,{modelTier:'default',cache:false});
+      st.diag=v; renderDiag();
+    }catch(e){ box.querySelector('#diagBox').innerHTML=`<div class="err">Не получилось: ${esc(e?.message||e?.code||e)}</div>`; }
+    btn.disabled=false; btn.textContent='Диагностика агентом';
+  }
+  function renderDiag(){
+    const d=st.diag||{}; const b=box.querySelector('#diagBox');
+    const nodes=Array.isArray(d.nodes)?d.nodes.filter(x=>x&&TYPES[x.type]&&x.title):[]; const edges=Array.isArray(d.edges)?d.edges.filter(x=>x&&x.from&&x.to&&RELS[x.rel]):[];
+    const name=id=>{ const t=nodes.find(x=>x.tmp===id); if(t) return t.title+' (новый)'; const n=S.nodes.get(id); return n?n.title:id; };
+    b.innerHTML=`<div class="diag"><h4>Диагноз</h4>${esc(d.summary||'')}
+      ${d.ns?`\n\nН/С: ${esc(d.ns)}`:''}${d.assumption?`\nДопущение: ${esc(d.assumption)}`:''}
+      ${d.new_decision?`\n\nНовое решение (переделай под себя):\n${esc(d.new_decision)}`:''}
+      ${d.test?`\n\nТест на неделю:\n${esc(d.test)}`:''}
+      ${d.next_question?`\n\nВопрос: ${esc(d.next_question)}`:''}</div>
+      <div class="diag"><h4>Предлагаю добавить на карту</h4>
+      ${nodes.map((x,i)=>`<label class="prop"><input type="checkbox" data-n="${i}" checked><div><div class="ty">${TYPES[x.type].n}</div><div>${esc(x.title)}</div><div class="ty">${esc(x.note||'')}</div></div></label>`).join('')}
+      ${edges.map((x,i)=>`<label class="prop"><input type="checkbox" data-e="${i}" checked><div class="ty">связь</div><div>${esc(name(x.from))} <b>${RELS[x.rel]}</b> ${esc(name(x.to))}</div></label>`).join('')}
+      <div class="row" style="margin-top:10px"><label>Новое решение (своими словами)</label><textarea id="decTxt">${esc(d.new_decision||'')}</textarea></div>
+      <div class="row"><label>Тест</label><input id="testTxt" value="${esc(d.test||'')}"></div>
+      <div class="acts"><button class="btn p" id="acceptBtn">Принять и сохранить</button><button class="btn" id="redo">Переспросить</button></div></div>`;
+    b.querySelector('#redo').onclick=diagnose;
+    b.querySelector('#acceptBtn').onclick=async()=>{
+      const map={}; const n0=S.nodes.get(st.nodeId);
+      for(const [i,x] of nodes.entries()){ if(b.querySelector(`[data-n="${i}"]`).checked){ const nn=await addNode(x.type,x.title,x.note||''); map[x.tmp]=nn.id; } }
+      const res=id=>map[id]||(S.nodes.has(id)?id:null);
+      for(const [i,x] of edges.entries()){ if(b.querySelector(`[data-e="${i}"]`).checked){ const f=res(x.from), t=res(x.to); if(f&&t) await addEdge(f,t,x.rel); } }
+      const dec=b.querySelector('#decTxt').value.trim(), test=b.querySelector('#testTxt').value.trim();
+      await put({kind:'session',id:uid('s'),nodeId:st.nodeId,method:st.method,answers:st.answers,summary:d.summary||'',ns:d.ns||'',assumption:d.assumption||'',decision:dec,test});
+      await put({...n0,status:'working',meta_decision:dec||n0.meta_decision||'',meta_test:test||n0.meta_test||''});
+      if(test){ const a=await addNode('action',test.slice(0,80),test,{status:'open'}); await addEdge(a.id,st.nodeId,'tests'); }
+      select(st.nodeId); fresh(); go('map');
+    };
+  }
+  return {start,fresh,renderWiz,graphContext,METHOD_RULES};
+})();
+function renderWizTypes(){ if(!$('#wiz').innerHTML) wiz.renderWiz(); }
+
+/* ============ агент (свободный вопрос) ============ */
+$('#askBtn').onclick=async()=>{
+  const t=$('#askTxt').value.trim(); if(!t) return;
+  if(!S.sample){ addMsg('a','Агент недоступен в этом просмотре.'); return; }
+  addMsg('u',t); $('#askTxt').value=''; const m=addMsg('a','Думаю…'); $('#askBtn').disabled=true;
+  try{
+    const sessions=[...S.sessions.values()].slice(-6).map(s=>`[${METHODS[s.method]?.n}] ${S.nodes.get(s.nodeId)?.title||''}: ${(s.summary||'').slice(0,300)}`).join('\n');
+    const r=await S.sample(`${wiz.METHOD_RULES}\n\nКАРТА:\n${wiz.graphContext()}\n\nПОСЛЕДНИЕ РАЗБОРЫ:\n${sessions||'(нет)'}\n\nВОПРОС: ${t}\n\nОтветь коротко (до 150 слов), конкретно, ссылаясь на названия узлов. Если уместно — предложи, какой узел разобрать следующим и каким методом.`,{modelTier:'default',cache:false,onText:({text})=>{m.textContent=text||'Думаю…';}});
+    m.textContent=r.text;
+  }catch(e){ m.textContent='Не получилось: '+(e?.message||e?.code||e); }
+  $('#askBtn').disabled=false;
+};
+function addMsg(who,t){ const d=document.createElement('div'); d.className='msg '+who; d.textContent=t; $('#chat').appendChild(d); d.scrollIntoView({block:'end'}); return d; }
+
+/* ============ стартовый набор (из разборов; создаётся только по клику) ============ */
+$('#seedBtn').onclick=async()=>{
+  const b=$('#seedBtn'); b.disabled=true; b.textContent='Загружаю…';
+  const N={}; const mk=async(key,type,title,note='')=>{ N[key]=(await addNode(type,title,note)).id; };
+  const E=async(a,b,rel)=>addEdge(N[a],N[b],rel);
+  // корни
+  await mk('r_papa','root','«Не высовывайся, что скажут родственники»','Папина линия, род. Стыд перед семьёй, сравнение «кто больше добился».');
+  await mk('r_mama','root','«Останешься без ничего, в ноль»','Мамин страх за меня. Если не добьюсь — пропаду. Хозяин — тот, у кого можно отнять.');
+  await mk('r_earn','root','«Ценность = усталость, надо заслужить»','Своё решение поверх первых двух. Нужда как мотор, благо приходит в комплекте с долгом.');
+  await mk('r_26','root','Решение в 26: «Он меня не слышит, я отвергнут»','Потеря работы, дуа без ответа. Стратегия: перестать просить всерьёз.');
+  // желания
+  await mk('w_money','wish','Зарабатывать от 7 млн в месяц','Планка в 2–3 раза выше нынешней; про рост, не про нужду.');
+  await mk('w_save','wish','Накопления 500 млн тенге');
+  await mk('w_home','wish','Своё жильё в Алматы');
+  await mk('w_owner','wish','Быть хозяином: доля на бумаге, своя дорога','Колонка 1 Кигана: брать своё, оформлять на бумаге, не раздавать из стыда, работать по договорённости.');
+  // проблемы
+  await mk('p_paper','problem','Не поднял с партнёрами и инвестором бумагу и доли','Два года в формате «доля плюс инвест-долг».');
+  await mk('p_games','problem','КС и ПУБГ ночами вместо своего','Членство в братстве, плата временем и сном.');
+  await mk('p_sleep','problem','Плохо сплю, просыпаюсь убитым, опаздываю');
+  await mk('p_conflict','problem','Избегаю конфликтов и разговоров о цифрах');
+  await mk('p_envy','problem','Сжимается, когда слышу про чужой exit','Горло. «Они добились с меньшим талантом».');
+  await mk('p_count','problem','Не посчитал, сколько откладывать и к какому сроку');
+  // чувства
+  await mk('e_shame','emotion','Стыд перед родителями и родней');
+  await mk('e_fear_lose','emotion','Страх потерять, «проебать»');
+  await mk('e_guilt','emotion','Вина за незаслуженное');
+  // убеждения
+  await mk('b_ego','belief','Если беру своё и говорю цифры → я плохой и эгоист','Большое допущение (Kegan).');
+  await mk('b_used','belief','Если перестану играть → я их использовал и ушёл','Большое допущение (Kegan).');
+  await mk('b_rich','belief','Богатый = предатель своих, не делится, забыл');
+  await mk('b_wife','belief','Если разбогатею → жене нужны только деньги, уйдёт','Отказался от этого решения.');
+  await mk('b_merit','belief','Милость надо заслужить; получил без пота — не стою');
+  await mk('b_owner','belief','Иметь своё — значит стать мишенью и мочь всё потерять');
+  // выгоды
+  await mk('v_exam','benefit','Не сдавать экзамен «получится ли у меня самого»');
+  await mk('v_nothing','benefit','Нечего терять — мамино «в ноль» не сбудется');
+  await mk('v_no','benefit','Не отказывать родне, не быть мишенью');
+  await mk('v_member','benefit','Оставаться своим в братстве');
+  await mk('v_motor','benefit','Нужда как мотор — иначе «расслаблюсь»');
+  // действия
+  await mk('a_games','action','Тест: сказать пацанам «выпадаю на 2 недели, вернусь»','Ожидание по допущению: обида, «юзал». Записать, что ответят на самом деле.');
+  await mk('a_number','action','Тест: назвать одну цифру одному человеку из команды','Ожидание по допущению: «эгоист». Записать реальный ответ.');
+  await mk('a_lawyer','action','Юрист: аудит ТОО, конвертация долга в долю, договор участников');
+  // связи
+  await E('p_paper','w_owner','blocks'); await E('p_games','w_money','blocks'); await E('p_sleep','w_money','blocks'); await E('p_conflict','w_owner','blocks'); await E('p_count','w_save','blocks');
+  await E('b_ego','p_conflict','causes'); await E('b_ego','p_paper','causes'); await E('b_used','p_games','causes'); await E('b_merit','w_money','blocks'); await E('b_owner','w_home','blocks'); await E('b_owner','w_owner','blocks'); await E('b_rich','w_save','blocks');
+  await E('v_exam','p_paper','protects'); await E('v_nothing','p_paper','protects'); await E('v_member','p_games','protects'); await E('v_no','w_home','protects'); await E('v_motor','w_money','protects');
+  await E('e_shame','p_envy','feeds'); await E('e_shame','b_rich','feeds'); await E('e_fear_lose','b_owner','feeds'); await E('e_guilt','b_merit','feeds');
+  await E('b_ego','r_papa','voice_of'); await E('b_rich','r_papa','voice_of'); await E('p_envy','r_papa','voice_of'); await E('b_owner','r_mama','voice_of'); await E('e_fear_lose','r_mama','voice_of'); await E('b_merit','r_earn','voice_of'); await E('v_motor','r_earn','voice_of'); await E('b_used','r_papa','same_root');
+  await E('a_games','b_used','tests'); await E('a_number','b_ego','tests'); await E('a_lawyer','p_paper','tests');
+  b.textContent='Загружено'; setStatus('стартовый набор добавлен');
+};
+
+/* ============ старт ============ */
+graph.init(); render(); initStore();
+</script>
+</body>
+</html>
