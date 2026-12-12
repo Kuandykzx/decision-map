@@ -2,9 +2,11 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Карта решений">
+<meta name="theme-color" content="#f6f4ef">
 <title>Карта решений</title>
-<meta name="claude:search" content="Личное приложение для работы с собственными убеждениями: база желаний, проблем, чувств, выгод и корней, связанных в граф. Человек добавляет желание или проблему, проходит анкету (подсознательная выгода, Immunity to Change, IFS, шаблон страха), агент предлагает диагноз и связи, человек принимает их и получает новое решение и тест-действие. Похоже на личную базу знаний или mind map о себе.">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <style>
 :root{--bg:#f6f4ef;--fg:#1d1b17;--mut:#6c675d;--card:#fffdf8;--line:#e3ded3;--acc:#1f5f5b;--acc2:#b4532a;
@@ -20,7 +22,7 @@ button{cursor:pointer}
 <body>
 
 <style>
-claude-header,.top{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--card)}
+.top{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--card)}
 .top h1{font-size:16px;margin:0 8px 0 0;font-weight:650;letter-spacing:.2px}
 .tabs{display:flex;gap:4px;flex:1}
 .tabs button{border:1px solid transparent;background:transparent;padding:6px 10px;border-radius:8px;color:var(--mut)}
@@ -46,7 +48,7 @@ main{flex:1;min-height:0;display:flex;position:relative}
   .panel{position:absolute;left:0;right:0;bottom:0;top:30%;width:auto;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18)}
 }
 </style>
-<claude-header class="top">
+<header class="top">
   <h1>Карта решений</h1>
   <nav class="tabs" id="tabs">
     <button data-v="map" class="on">Карта</button>
@@ -54,9 +56,10 @@ main{flex:1;min-height:0;display:flex;position:relative}
     <button data-v="roots">Корни</button>
     <button data-v="add">+ Добавить</button>
     <button data-v="agent">Агент</button>
+    <button data-v="settings">⚙</button>
   </nav>
   <span class="st" id="status">загрузка…</span>
-</claude-header>
+</header>
 
 <main>
 
@@ -184,6 +187,24 @@ main{flex:1;min-height:0;display:flex;position:relative}
   <div class="ask"><textarea id="askTxt" placeholder="например: какие проблемы сходятся в один корень? что мне тестировать на этой неделе?"></textarea><button class="btn p" id="askBtn">Спросить</button></div>
 </section>
 
+
+<!-- ===== Настройки ===== -->
+<style>
+#v-settings{padding:12px;max-width:640px;margin:0 auto}
+.set{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.set h3{margin:0 0 8px;font-size:15px}
+.set p{color:var(--mut);font-size:13px;margin:0 0 10px}
+.set input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);margin-bottom:8px}
+</style>
+<section class="view" id="v-settings">
+  <div class="set"><h3>Агент (Anthropic API)</h3><p>Ключ хранится только в этом браузере на этом устройстве и отправляется напрямую в api.anthropic.com. Без ключа всё работает, кроме диагностики и вопросов агенту. Ключ берётся в console.anthropic.com.</p>
+    <input id="setKey" type="password" placeholder="sk-ant-…"><input id="setModel" placeholder="модель, по умолчанию claude-sonnet-5-5">
+    <div class="acts"><button class="btn p" id="setSave">Сохранить</button><span class="kv" id="setMsg"></span></div></div>
+  <div class="set"><h3>Данные</h3><p>Всё лежит в памяти этого браузера. Делай резервную копию: экспорт в файл, импорт — на другом устройстве или после очистки.</p>
+    <div class="acts"><button class="btn" id="expBtn">Экспорт в файл</button><label class="btn" style="display:inline-block">Импорт из файла<input id="impFile" type="file" accept="application/json" hidden></label><button class="btn d" id="wipeBtn">Очистить всё</button></div>
+    <div class="kv" id="dataMsg" style="margin-top:8px"></div></div>
+</section>
+
 <!-- ===== Панель узла ===== -->
 <style>
 .ph{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
@@ -237,38 +258,18 @@ const uid = p => p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(
 const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const setStatus = t => { $('#status').textContent = t; };
 
-/* ============ хранение ============ */
-async function initStore(){
-  let timer = setTimeout(()=>{ if(!S.online){ setStatus('не удалось подключить хранилище — данные не сохранятся'); afterLoad(); } }, 10000);
-  try{
-    if(!window.claude?.use) throw new Error('no runtime');
-    const [db,user] = await Promise.all([claude.use('db'), claude.use('user')]);
-    if(!db||!user) throw new Error('no db');
-    S.uid = await user.id();
-    S.db = db; S.col = db.collection('data/users/'+S.uid);
-    let first = true;
-    S.col.onSnapshot(snap=>{
-      clearTimeout(timer);
-      S.nodes.clear(); S.edges.clear(); S.sessions.clear();
-      for(const d of snap.docs){ const v=d.data(); const o={...v,id:d.id};
-        if(v.kind==='node') S.nodes.set(d.id,o); else if(v.kind==='edge') S.edges.set(d.id,o); else if(v.kind==='session') S.sessions.set(d.id,o); }
-      S.online = true; setStatus(snap.metadata?.fromCache ? 'из кэша' : 'сохранено');
-      if(first){ first=false; afterLoad(); } else render();
-    }, err=>{ clearTimeout(timer); setStatus('ошибка хранилища: '+(err?.message||err)); afterLoad(); });
-  }catch(e){ clearTimeout(timer); setStatus('локальный режим — данные не сохранятся'); afterLoad(); }
-}
+/* ============ хранение (localStorage) ============ */
+const LS_KEY='dm_v1';
+function load(){ try{ const raw=localStorage.getItem(LS_KEY); if(!raw) return; const d=JSON.parse(raw);
+  for(const n of d.nodes||[]) S.nodes.set(n.id,n); for(const e of d.edges||[]) S.edges.set(e.id,e); for(const x of d.sessions||[]) S.sessions.set(x.id,x); }catch(e){ setStatus('не удалось прочитать данные'); } }
+function dump(){ return {v:1,exported:new Date().toISOString(),nodes:[...S.nodes.values()],edges:[...S.edges.values()],sessions:[...S.sessions.values()]}; }
+function save(){ try{ localStorage.setItem(LS_KEY,JSON.stringify(dump())); setStatus('сохранено'); }catch(e){ setStatus('не сохранилось: '+(e?.message||e)); } }
+function initStore(){ load(); S.online=true; setStatus('данные на этом устройстве'); afterLoad(); }
 async function put(obj){
-  const o = {...obj, updated: Date.now()}; if(!o.created) o.created = o.updated;
-  const map = o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions;
-  map.set(o.id,o);
-  if(S.col){ try{ setStatus('сохраняю…'); await S.col.doc(o.id).set(o); setStatus('сохранено'); }catch(e){ setStatus('не сохранилось: '+(e?.message||e)); } }
-  render(); return o;
+  const o={...obj,updated:Date.now()}; if(!o.created) o.created=o.updated;
+  const map=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions; map.set(o.id,o); save(); render(); return o;
 }
-async function del(id){
-  S.nodes.delete(id); S.edges.delete(id); S.sessions.delete(id);
-  if(S.col){ try{ await S.col.doc(id).delete(); }catch(e){ setStatus('не удалилось: '+(e?.message||e)); } }
-  render();
-}
+async function del(id){ S.nodes.delete(id); S.edges.delete(id); S.sessions.delete(id); save(); render(); }
 async function delNode(id){
   const es=[...S.edges.values()].filter(e=>e.from===id||e.to===id);
   for(const e of es) await del(e.id);
@@ -280,8 +281,30 @@ function addEdge(from,to,rel,note=''){
   for(const e of S.edges.values()) if(e.from===from&&e.to===to&&e.rel===rel) return e;
   return put({kind:'edge',id:uid('e'),from,to,rel,note});
 }
-function afterLoad(){ S.loaded=true; render(); initSample().then(()=>{ if(S.view==='add') wiz.renderWiz(); }); }
-async function initSample(){ try{ if(window.claude?.use){ S.sample = await claude.use('sample'); } }catch(e){} }
+function afterLoad(){ S.loaded=true; render(); initSample(); }
+/* агент через Anthropic API напрямую из браузера, ключ пользователя */
+function initSample(){
+  const key=localStorage.getItem('dm_key'); if(!key){ S.sample=null; return; }
+  const call=async(prompt,opts={})=>{
+    const model=localStorage.getItem('dm_model')||'claude-sonnet-5-5';
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model,max_tokens:2500,messages:[{role:'user',content:prompt}]})});
+    if(!r.ok){ let t=''; try{ t=(await r.json())?.error?.message||''; }catch(e){} throw new Error('API '+r.status+(t?': '+t:'')); }
+    const j=await r.json(); const text=(j.content||[]).map(c=>c.text||'').join(''); opts.onText?.({text}); return {text};
+  };
+  call.json=async(p,o)=>{ const {text}=await call(p,o); const m=text.match(/\{[\s\S]*\}/); return JSON.parse(m?m[0]:text); };
+  S.sample=call;
+}
+/* настройки */
+function initSettings(){
+  $('#setKey').value=localStorage.getItem('dm_key')||''; $('#setModel').value=localStorage.getItem('dm_model')||'';
+  $('#setSave').onclick=()=>{ const k=$('#setKey').value.trim(), m=$('#setModel').value.trim(); if(k) localStorage.setItem('dm_key',k); else localStorage.removeItem('dm_key'); if(m) localStorage.setItem('dm_model',m); else localStorage.removeItem('dm_model'); initSample(); $('#setMsg').textContent=S.sample?'ключ сохранён, агент включён':'ключа нет, агент выключен'; if(S.view==='add') wiz.renderWiz(); };
+  $('#expBtn').onclick=()=>{ const blob=new Blob([JSON.stringify(dump(),null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='karta-reshenij-'+new Date().toISOString().slice(0,10)+'.json'; document.body.appendChild(a); a.click(); a.remove(); $('#dataMsg').textContent='файл скачан'; };
+  $('#impFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const d=JSON.parse(await f.text()); let n=0;
+      for(const x of d.nodes||[]) if(x.id&&x.title){ S.nodes.set(x.id,x); n++; } for(const x of d.edges||[]) if(x.id) S.edges.set(x.id,x); for(const x of d.sessions||[]) if(x.id) S.sessions.set(x.id,x);
+      save(); render(); $('#dataMsg').textContent='импортировано узлов: '+n; }catch(err){ $('#dataMsg').textContent='не удалось прочитать файл'; } e.target.value=''; };
+  $('#wipeBtn').onclick=()=>{ if($('#wipeBtn').dataset.sure){ S.nodes.clear(); S.edges.clear(); S.sessions.clear(); save(); render(); select(null); delete $('#wipeBtn').dataset.sure; $('#wipeBtn').textContent='Очистить всё'; $('#dataMsg').textContent='очищено'; } else { $('#wipeBtn').dataset.sure='1'; $('#wipeBtn').textContent='Точно очистить? нажми ещё раз'; } };
+}
 
 /* ============ навигация ============ */
 function go(v){ S.view=v; document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on', x.id==='v-'+v));
@@ -489,7 +512,7 @@ const wiz = (()=>{
     box.innerHTML=`<h2>${esc(st.title)}</h2><div class="sub">${m.n}</div><div class="prog">${Math.min(st.i,m.steps.length)} из ${m.steps.length} · отвечай первое, что приходит, не фильтруя</div>
       <div id="qs">${m.steps.map((s,idx)=> idx<st.i ? `<div class="qa ans"><div class="qq">${esc(s.q)}</div><div>${esc(st.answers[s.k]||'—')}</div></div>`
         : idx===st.i ? `<div class="qa cur"><div class="qq">${esc(s.q)}</div>${s.h?`<div class="qh">${esc(s.h)}</div>`:''}<textarea id="ans" autofocus></textarea><div class="acts"><button class="btn p" id="next">Дальше</button>${idx>0?'<button class="btn" id="prev">← назад</button>':''}<button class="btn" id="skipTo">Пропустить к диагностике</button></div></div>` : '').join('')}</div>
-      ${done?`<div class="acts"><button class="btn p" id="diagBtn" ${S.sample?'':'disabled'}>Диагностика агентом</button><button class="btn" id="saveOnly">Сохранить ответы без агента</button><button class="btn" id="prev2">← назад</button></div>${S.sample?'':'<div class="err">Агент недоступен в этом просмотре — ответы можно сохранить.</div>'}`:''}
+      ${done?`<div class="acts"><button class="btn p" id="diagBtn" ${S.sample?'':'disabled'}>Диагностика агентом</button><button class="btn" id="saveOnly">Сохранить ответы без агента</button><button class="btn" id="prev2">← назад</button></div>${S.sample?'':'<div class="err">Агент выключен: добавь ключ API в настройках (⚙). Ответы можно сохранить и разобрать позже.</div>'}`:''}
       <div id="diagBox"></div>`;
     if(!done){ const ta=box.querySelector('#ans'); ta.value=st.answers[m.steps[st.i].k]||''; ta.focus();
       box.querySelector('#next').onclick=()=>{ st.answers[m.steps[st.i].k]=ta.value.trim(); st.i++; renderWiz(); };
@@ -582,7 +605,7 @@ function renderWizTypes(){ if(!$('#wiz').innerHTML) wiz.renderWiz(); }
 /* ============ агент (свободный вопрос) ============ */
 $('#askBtn').onclick=async()=>{
   const t=$('#askTxt').value.trim(); if(!t) return;
-  if(!S.sample){ addMsg('a','Агент недоступен в этом просмотре.'); return; }
+  if(!S.sample){ addMsg('a','Агент выключен: добавь ключ API в настройках (⚙).'); return; }
   addMsg('u',t); $('#askTxt').value=''; const m=addMsg('a','Думаю…'); $('#askBtn').disabled=true;
   try{
     const sessions=[...S.sessions.values()].slice(-6).map(s=>`[${METHODS[s.method]?.n}] ${S.nodes.get(s.nodeId)?.title||''}: ${(s.summary||'').slice(0,300)}`).join('\n');
@@ -647,7 +670,7 @@ $('#seedBtn').onclick=async()=>{
 };
 
 /* ============ старт ============ */
-graph.init(); render(); initStore();
+graph.init(); render(); initSettings(); initStore();
 </script>
 </body>
 </html>
