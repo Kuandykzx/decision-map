@@ -76,10 +76,16 @@ main{flex:1;min-height:0;display:flex;position:relative}
 <div id="login">
   <div class="lbox">
     <h2>Карта решений</h2>
-    <p>Войди — данные хранятся за твоим аккаунтом и доступны с любого устройства.</p>
-    <input id="lEmail" type="email" placeholder="email" autocomplete="username">
-    <input id="lPass" type="password" placeholder="пароль" autocomplete="current-password">
-    <div class="acts"><button class="btn p" id="lIn">Войти</button><button class="btn" id="lUp">Создать аккаунт</button><button class="btn" id="lLocal">Без входа, локально</button></div>
+    <p id="lSub">Войди — данные хранятся за твоим аккаунтом и доступны с любого устройства.</p>
+    <div id="lCloud">
+      <input id="lEmail" type="email" placeholder="email" autocomplete="username">
+      <input id="lPass" type="password" placeholder="пароль" autocomplete="current-password">
+      <div class="acts"><button class="btn p" id="lIn">Войти</button><button class="btn" id="lUp">Создать аккаунт</button><button class="btn" id="lLocal">Без входа, локально</button></div>
+    </div>
+    <div id="lLock" hidden>
+      <input id="lkPass" type="password" placeholder="пароль" autocomplete="current-password">
+      <div class="acts"><button class="btn p" id="lkIn">Войти</button><button class="btn d" id="lkForgot">Забыл пароль</button></div>
+    </div>
     <div class="err" id="lErr"></div>
   </div>
 </div>
@@ -246,6 +252,10 @@ create index items_user_idx on public.items(user_id);</pre>
   <div class="set"><h3>Агент (Anthropic API)</h3><p>Ключ хранится только в этом браузере на этом устройстве и отправляется напрямую в api.anthropic.com. Без ключа всё работает, кроме диагностики и вопросов агенту. Ключ берётся в console.anthropic.com.</p>
     <input id="setKey" type="password" placeholder="sk-ant-…"><input id="setModel" placeholder="модель, по умолчанию claude-sonnet-5-5">
     <div class="acts"><button class="btn p" id="setSave">Сохранить</button><span class="kv" id="setMsg"></span></div></div>
+  <div class="set" id="lockSet"><h3>Пароль на этом устройстве</h3><p id="lockMsg">Без пароля. Данные в браузере лежат открыто.</p>
+    <input id="lockPass" type="password" placeholder="новый пароль" autocomplete="new-password">
+    <div class="acts"><button class="btn p" id="lockSetBtn">Поставить пароль</button><button class="btn d" id="lockOffBtn" hidden>Снять пароль</button></div>
+    <p style="margin-top:8px">Данные шифруются этим паролем и без него не читаются. Восстановить забытый пароль нельзя — сделай экспорт в файл заранее.</p></div>
   <div class="set"><h3>Данные</h3><p>Резервная копия на всякий случай: экспорт в файл, импорт — на другом устройстве или после очистки.</p>
     <div class="acts"><button class="btn" id="expBtn">Экспорт в файл</button><label class="btn" style="display:inline-block">Импорт из файла<input id="impFile" type="file" accept="application/json" hidden></label><button class="btn d" id="wipeBtn">Очистить всё</button></div>
     <div class="kv" id="dataMsg" style="margin-top:8px"></div></div>
@@ -311,9 +321,23 @@ S.mode='local'; S.sb=null; S.user=null;
 const lsKey=()=>S.user?LS_KEY+'_'+S.user.id:LS_KEY;
 function clearMaps(){ S.nodes.clear(); S.edges.clear(); S.sessions.clear(); }
 function ingest(list){ for(const o of list){ if(!o||!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:o.kind==='session'?S.sessions:null; if(m) m.set(o.id,o); } }
-function loadLocal(key){ try{ const raw=localStorage.getItem(key); if(!raw) return []; const d=JSON.parse(raw); return [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[])]; }catch(e){ return []; } }
+async function loadLocal(key){ try{ let raw=localStorage.getItem(key); if(!raw) return []; if(raw.startsWith('{"iv"')){ if(!S.lockKey) return []; raw=await decStr(S.lockKey,raw); } const d=JSON.parse(raw); return [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[])]; }catch(e){ return []; } }
 function dump(){ return {v:1,exported:new Date().toISOString(),nodes:[...S.nodes.values()],edges:[...S.edges.values()],sessions:[...S.sessions.values()]}; }
-function saveLocal(){ try{ localStorage.setItem(lsKey(),JSON.stringify(dump())); }catch(e){ setStatus('кэш не записался: '+(e?.message||e)); } }
+let saveSeq=0;
+async function saveLocal(){ const my=++saveSeq; try{ let txt=JSON.stringify(dump()); if(S.lockKey) txt=await encStr(S.lockKey,txt); if(my!==saveSeq) return; localStorage.setItem(lsKey(),txt); }catch(e){ setStatus('кэш не записался: '+(e?.message||e)); } }
+/* ---- локальный пароль: AES-GCM поверх localStorage ---- */
+const LOCK_KEY='dm_lock';
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))), ub64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function deriveKey(pass,salt){ const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},true,['encrypt','decrypt']); }
+async function encStr(key,txt){ const iv=crypto.getRandomValues(new Uint8Array(12)); const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(txt)); return JSON.stringify({iv:b64(iv),ct:b64(ct)}); }
+async function decStr(key,blob){ const o=JSON.parse(blob); const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(o.iv)},key,ub64(o.ct)); return new TextDecoder().decode(pt); }
+function lockInfo(){ try{ return JSON.parse(localStorage.getItem(LOCK_KEY)||'null'); }catch(e){ return null; } }
+S.lockKey=null;
+async function lockUnlock(pass){ const li=lockInfo(); if(!li) return false; const key=await deriveKey(pass,ub64(li.salt)); try{ const ok=await decStr(key,li.check); if(ok!=='ok') return false; }catch(e){ return false; } S.lockKey=key; try{ sessionStorage.setItem('dm_lock_k',b64(await crypto.subtle.exportKey('raw',key))); }catch(e){} return true; }
+async function lockRestore(){ const li=lockInfo(); if(!li) return false; try{ const raw=sessionStorage.getItem('dm_lock_k'); if(!raw) return false; S.lockKey=await crypto.subtle.importKey('raw',ub64(raw),'AES-GCM',true,['encrypt','decrypt']); await decStr(S.lockKey,li.check); return true; }catch(e){ S.lockKey=null; return false; } }
+async function lockSet(pass){ const salt=crypto.getRandomValues(new Uint8Array(16)); const key=await deriveKey(pass,salt); const check=await encStr(key,'ok'); S.lockKey=key; localStorage.setItem(LOCK_KEY,JSON.stringify({salt:b64(salt),check})); try{ sessionStorage.setItem('dm_lock_k',b64(await crypto.subtle.exportKey('raw',key))); }catch(e){} saveLocal(); }
+function lockOff(){ S.lockKey=null; localStorage.removeItem(LOCK_KEY); sessionStorage.removeItem('dm_lock_k'); saveLocal(); }
 function sbConfig(){ return {url:localStorage.getItem('dm_sb_url')||SB_DEFAULT.url, key:localStorage.getItem('dm_sb_key')||SB_DEFAULT.key}; }
 async function initStore(){
   const cfg=sbConfig();
@@ -325,11 +349,12 @@ async function initStore(){
       if(localStorage.getItem('dm_local_choice')!=='1'){ renderAccount(); showLogin(true); return; }
     }catch(e){ setStatus('облако недоступно: '+(e?.message||e)); }
   }
+  if(lockInfo() && !(await lockRestore())){ showLogin(true,'lock'); return; }
   enterLocal();
 }
-function enterLocal(){ S.mode='local'; S.user=null; clearMaps(); ingest(loadLocal(LS_KEY)); setStatus('локально, без входа'); showLogin(false); afterLoad(); }
+async function enterLocal(){ S.mode='local'; S.user=null; clearMaps(); ingest(await loadLocal(LS_KEY)); setStatus(S.lockKey?'на устройстве, под паролем':'локально, без входа'); showLogin(false); afterLoad(); }
 async function enterCloud(user){
-  S.mode='cloud'; S.user=user; clearMaps(); ingest(loadLocal(lsKey())); render(); showLogin(false); setStatus('загружаю из облака…');
+  S.mode='cloud'; S.user=user; clearMaps(); ingest(await loadLocal(lsKey())); render(); showLogin(false); setStatus('загружаю из облака…');
   try{
     const {data,error}=await S.sb.from('items').select('id,kind,data,updated');
     if(error) throw error;
@@ -367,7 +392,7 @@ function addEdge(from,to,rel,note=''){
 }
 function afterLoad(){ S.loaded=true; render(); initSample(); renderAccount(); }
 /* ---- вход ---- */
-function showLogin(on){ $('#login').classList.toggle('on',on); }
+function showLogin(on,mode){ $('#login').classList.toggle('on',on); if(on){ const lock=mode==='lock'; $('#lCloud').hidden=lock; $('#lLock').hidden=!lock; $('#lSub').textContent=lock?'Введи пароль — данные на этом устройстве зашифрованы.':'Войди — данные хранятся за твоим аккаунтом и доступны с любого устройства.'; $('#lErr').textContent=''; setTimeout(()=>$(lock?'#lkPass':'#lEmail').focus(),50); } }
 async function doAuth(kind){
   const email=$('#lEmail').value.trim(), password=$('#lPass').value; const err=$('#lErr'); err.textContent='';
   if(!email||!password){ err.textContent='Нужны email и пароль'; return; }
@@ -383,7 +408,8 @@ async function signOut(){ try{ await S.sb?.auth.signOut(); }catch(e){} S.user=nu
 function renderAccount(){
   const cfg=sbConfig(); $('#sbUrl').value=cfg.url; $('#sbKey').value=cfg.key;
   $('#sbWho').textContent = S.mode==='cloud' ? 'Вошёл как '+(S.user?.email||'')+'. Данные в облаке за твоим аккаунтом.' : (cfg.url?'Облако настроено, но ты не вошёл. Данные только в этом браузере.':'Не подключено. Данные хранятся только в этом браузере.');
-  $('#sbOut').hidden = S.mode!=='cloud'; $('#sbMigrate').hidden = !(S.mode==='cloud' && loadLocal(LS_KEY).length);
+  $('#sbOut').hidden = S.mode!=='cloud'; $('#sbMigrate').hidden = S.mode!=='cloud';
+  const li=lockInfo(); $('#lockMsg').textContent = li ? 'Пароль установлен. Данные на устройстве зашифрованы; спрашивается при каждом открытии.' : 'Без пароля. Данные в браузере лежат открыто.'; $('#lockOffBtn').hidden=!li; $('#lockSetBtn').textContent = li?'Сменить пароль':'Поставить пароль';
 }
 /* агент через Anthropic API напрямую из браузера, ключ пользователя */
 function initSample(){
@@ -402,9 +428,14 @@ function initSample(){
 function initSettings(){
   $('#lIn').onclick=()=>doAuth('in'); $('#lUp').onclick=()=>doAuth('up'); $('#lLocal').onclick=()=>{ localStorage.setItem('dm_local_choice','1'); enterLocal(); };
   $('#lPass').onkeydown=e=>{ if(e.key==='Enter') doAuth('in'); };
+  const tryUnlock=async()=>{ const p=$('#lkPass').value; $('#lErr').textContent=''; if(!p) return; if(await lockUnlock(p)){ $('#lkPass').value=''; enterLocal(); } else $('#lErr').textContent='Неверный пароль'; };
+  $('#lkIn').onclick=tryUnlock; $('#lkPass').onkeydown=e=>{ if(e.key==='Enter') tryUnlock(); };
+  $('#lkForgot').onclick=()=>{ const b=$('#lkForgot'); if(b.dataset.sure){ localStorage.removeItem(LS_KEY); localStorage.removeItem(LOCK_KEY); sessionStorage.removeItem('dm_lock_k'); location.reload(); } else { b.dataset.sure='1'; b.textContent='Данные будут стёрты. Нажми ещё раз'; } };
+  $('#lockSetBtn').onclick=async()=>{ const p=$('#lockPass').value; if(p.length<4){ $('#lockMsg').textContent='Пароль от 4 символов'; return; } await lockSet(p); $('#lockPass').value=''; renderAccount(); setStatus('на устройстве, под паролем'); };
+  $('#lockOffBtn').onclick=async()=>{ lockOff(); await saveLocal(); renderAccount(); setStatus('локально, без входа'); };
   $('#sbSave').onclick=()=>{ const u=$('#sbUrl').value.trim().replace(/\/$/,''), k=$('#sbKey').value.trim(); if(u) localStorage.setItem('dm_sb_url',u); else localStorage.removeItem('dm_sb_url'); if(k) localStorage.setItem('dm_sb_key',k); else localStorage.removeItem('dm_sb_key'); localStorage.removeItem('dm_local_choice'); location.reload(); };
   $('#sbOut').onclick=signOut;
-  $('#sbMigrate').onclick=async()=>{ const items=loadLocal(LS_KEY); let n=0; for(const o of items){ if(!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions; if(m.has(o.id)) continue; m.set(o.id,o); try{ await cloudUpsert(o); n++; }catch(e){} } saveLocal(); render(); $('#sbWho').textContent='Перенесено в облако: '+n; };
+  $('#sbMigrate').onclick=async()=>{ const items=await loadLocal(LS_KEY); let n=0; for(const o of items){ if(!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions; if(m.has(o.id)) continue; m.set(o.id,o); try{ await cloudUpsert(o); n++; }catch(e){} } saveLocal(); render(); $('#sbWho').textContent='Перенесено в облако: '+n; };
   $('#sbCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText($('#sbSql').textContent); $('#sbCopy').textContent='Скопировано'; }catch(e){ $('#sbCopy').textContent='Выдели и скопируй вручную'; } };
   $('#setKey').value=localStorage.getItem('dm_key')||''; $('#setModel').value=localStorage.getItem('dm_model')||'';
   $('#setSave').onclick=()=>{ const k=$('#setKey').value.trim(), m=$('#setModel').value.trim(); if(k) localStorage.setItem('dm_key',k); else localStorage.removeItem('dm_key'); if(m) localStorage.setItem('dm_model',m); else localStorage.removeItem('dm_model'); initSample(); $('#setMsg').textContent=S.sample?'ключ сохранён, агент включён':'ключа нет, агент выключен'; if(S.view==='add') wiz.renderWiz(); };
