@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#f6f4ef">
 <title>Карта решений</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
 :root{--bg:#f6f4ef;--fg:#1d1b17;--mut:#6c675d;--card:#fffdf8;--line:#e3ded3;--acc:#1f5f5b;--acc2:#b4532a;
 --wish:#1f5f5b;--problem:#b4532a;--emotion:#8a3b6b;--belief:#5a4fa8;--benefit:#c48a1c;--root:#4b3a2a;--action:#2f7a3d;--part:#3a6ea5}
@@ -60,6 +61,28 @@ main{flex:1;min-height:0;display:flex;position:relative}
   </nav>
   <span class="st" id="status">загрузка…</span>
 </header>
+
+
+<!-- ===== Вход ===== -->
+<style>
+#login{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
+#login.on{display:flex}
+.lbox{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px}
+.lbox h2{margin:0 0 4px;font-size:18px}
+.lbox p{color:var(--mut);font-size:13px;margin:0 0 14px}
+.lbox input{width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);margin-bottom:8px}
+.lbox .acts{margin-top:6px}
+</style>
+<div id="login">
+  <div class="lbox">
+    <h2>Карта решений</h2>
+    <p>Войди — данные хранятся за твоим аккаунтом и доступны с любого устройства.</p>
+    <input id="lEmail" type="email" placeholder="email" autocomplete="username">
+    <input id="lPass" type="password" placeholder="пароль" autocomplete="current-password">
+    <div class="acts"><button class="btn p" id="lIn">Войти</button><button class="btn" id="lUp">Создать аккаунт</button><button class="btn" id="lLocal">Без входа, локально</button></div>
+    <div class="err" id="lErr"></div>
+  </div>
+</div>
 
 <main>
 
@@ -197,10 +220,33 @@ main{flex:1;min-height:0;display:flex;position:relative}
 .set input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);margin-bottom:8px}
 </style>
 <section class="view" id="v-settings">
+  <div class="set"><h3>Аккаунт и облако (Supabase)</h3><p id="sbWho">Не подключено. Данные хранятся только в этом браузере.</p>
+    <input id="sbUrl" placeholder="Project URL, https://xxxx.supabase.co"><input id="sbKey" placeholder="anon public key">
+    <div class="acts"><button class="btn p" id="sbSave">Сохранить и подключить</button><button class="btn" id="sbOut" hidden>Выйти</button><button class="btn" id="sbMigrate" hidden>Загрузить локальные данные в облако</button></div>
+    <details style="margin-top:10px;font-size:13px"><summary style="cursor:pointer;color:var(--mut)">Как настроить (один раз, бесплатно)</summary>
+      <ol style="padding-left:18px;margin:8px 0">
+        <li>supabase.com → New project → любое имя, регион поближе.</li>
+        <li>Settings → API: скопируй Project URL и anon public key, вставь сюда.</li>
+        <li>Authentication → Providers → Email: включи. Если не хочешь подтверждать почту, выключи «Confirm email».</li>
+        <li>SQL Editor → New query → вставь и выполни:</li>
+      </ol>
+      <pre id="sbSql" style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px">create table public.items (
+  id text primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  kind text not null,
+  data jsonb not null,
+  updated bigint not null
+);
+alter table public.items enable row level security;
+create policy "own rows" on public.items
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create index items_user_idx on public.items(user_id);</pre>
+      <button class="btn s" id="sbCopy">Скопировать SQL</button>
+    </details></div>
   <div class="set"><h3>Агент (Anthropic API)</h3><p>Ключ хранится только в этом браузере на этом устройстве и отправляется напрямую в api.anthropic.com. Без ключа всё работает, кроме диагностики и вопросов агенту. Ключ берётся в console.anthropic.com.</p>
     <input id="setKey" type="password" placeholder="sk-ant-…"><input id="setModel" placeholder="модель, по умолчанию claude-sonnet-5-5">
     <div class="acts"><button class="btn p" id="setSave">Сохранить</button><span class="kv" id="setMsg"></span></div></div>
-  <div class="set"><h3>Данные</h3><p>Всё лежит в памяти этого браузера. Делай резервную копию: экспорт в файл, импорт — на другом устройстве или после очистки.</p>
+  <div class="set"><h3>Данные</h3><p>Резервная копия на всякий случай: экспорт в файл, импорт — на другом устройстве или после очистки.</p>
     <div class="acts"><button class="btn" id="expBtn">Экспорт в файл</button><label class="btn" style="display:inline-block">Импорт из файла<input id="impFile" type="file" accept="application/json" hidden></label><button class="btn d" id="wipeBtn">Очистить всё</button></div>
     <div class="kv" id="dataMsg" style="margin-top:8px"></div></div>
 </section>
@@ -258,18 +304,56 @@ const uid = p => p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(
 const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const setStatus = t => { $('#status').textContent = t; };
 
-/* ============ хранение (localStorage) ============ */
+/* ============ хранение: локально или облако (Supabase) ============ */
+const SB_DEFAULT={url:'',key:''}; // можно вписать свой проект Supabase, тогда не нужно вводить на каждом устройстве
 const LS_KEY='dm_v1';
-function load(){ try{ const raw=localStorage.getItem(LS_KEY); if(!raw) return; const d=JSON.parse(raw);
-  for(const n of d.nodes||[]) S.nodes.set(n.id,n); for(const e of d.edges||[]) S.edges.set(e.id,e); for(const x of d.sessions||[]) S.sessions.set(x.id,x); }catch(e){ setStatus('не удалось прочитать данные'); } }
+S.mode='local'; S.sb=null; S.user=null;
+const lsKey=()=>S.user?LS_KEY+'_'+S.user.id:LS_KEY;
+function clearMaps(){ S.nodes.clear(); S.edges.clear(); S.sessions.clear(); }
+function ingest(list){ for(const o of list){ if(!o||!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:o.kind==='session'?S.sessions:null; if(m) m.set(o.id,o); } }
+function loadLocal(key){ try{ const raw=localStorage.getItem(key); if(!raw) return []; const d=JSON.parse(raw); return [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[])]; }catch(e){ return []; } }
 function dump(){ return {v:1,exported:new Date().toISOString(),nodes:[...S.nodes.values()],edges:[...S.edges.values()],sessions:[...S.sessions.values()]}; }
-function save(){ try{ localStorage.setItem(LS_KEY,JSON.stringify(dump())); setStatus('сохранено'); }catch(e){ setStatus('не сохранилось: '+(e?.message||e)); } }
-function initStore(){ load(); S.online=true; setStatus('данные на этом устройстве'); afterLoad(); }
+function saveLocal(){ try{ localStorage.setItem(lsKey(),JSON.stringify(dump())); }catch(e){ setStatus('кэш не записался: '+(e?.message||e)); } }
+function sbConfig(){ return {url:localStorage.getItem('dm_sb_url')||SB_DEFAULT.url, key:localStorage.getItem('dm_sb_key')||SB_DEFAULT.key}; }
+async function initStore(){
+  const cfg=sbConfig();
+  if(cfg.url&&cfg.key&&window.supabase?.createClient){
+    try{
+      S.sb=supabase.createClient(cfg.url,cfg.key);
+      const {data:{session}}=await S.sb.auth.getSession();
+      if(session){ await enterCloud(session.user); return; }
+      if(localStorage.getItem('dm_local_choice')!=='1'){ renderAccount(); showLogin(true); return; }
+    }catch(e){ setStatus('облако недоступно: '+(e?.message||e)); }
+  }
+  enterLocal();
+}
+function enterLocal(){ S.mode='local'; S.user=null; clearMaps(); ingest(loadLocal(LS_KEY)); setStatus('локально, без входа'); showLogin(false); afterLoad(); }
+async function enterCloud(user){
+  S.mode='cloud'; S.user=user; clearMaps(); ingest(loadLocal(lsKey())); render(); showLogin(false); setStatus('загружаю из облака…');
+  try{
+    const {data,error}=await S.sb.from('items').select('id,kind,data,updated');
+    if(error) throw error;
+    clearMaps(); ingest(data.map(r=>({...r.data,id:r.id,kind:r.kind})));
+    saveLocal(); setStatus('облако · '+(user.email||''));
+  }catch(e){ setStatus('не удалось загрузить из облака: '+(e?.message||e)); }
+  afterLoad();
+}
+async function cloudUpsert(o){
+  if(S.mode!=='cloud') return;
+  const {error}=await S.sb.from('items').upsert({id:o.id,kind:o.kind,data:o,updated:o.updated});
+  if(error) throw error;
+}
 async function put(obj){
   const o={...obj,updated:Date.now()}; if(!o.created) o.created=o.updated;
-  const map=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions; map.set(o.id,o); save(); render(); return o;
+  const map=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions; map.set(o.id,o); saveLocal(); render();
+  if(S.mode==='cloud'){ try{ setStatus('сохраняю…'); await cloudUpsert(o); setStatus('сохранено в облаке'); }catch(e){ setStatus('не сохранилось в облако: '+(e?.message||e)); } }
+  else setStatus('сохранено на устройстве');
+  return o;
 }
-async function del(id){ S.nodes.delete(id); S.edges.delete(id); S.sessions.delete(id); save(); render(); }
+async function del(id){
+  S.nodes.delete(id); S.edges.delete(id); S.sessions.delete(id); saveLocal(); render();
+  if(S.mode==='cloud'){ try{ const {error}=await S.sb.from('items').delete().eq('id',id); if(error) throw error; }catch(e){ setStatus('не удалилось в облаке: '+(e?.message||e)); } }
+}
 async function delNode(id){
   const es=[...S.edges.values()].filter(e=>e.from===id||e.to===id);
   for(const e of es) await del(e.id);
@@ -281,7 +365,26 @@ function addEdge(from,to,rel,note=''){
   for(const e of S.edges.values()) if(e.from===from&&e.to===to&&e.rel===rel) return e;
   return put({kind:'edge',id:uid('e'),from,to,rel,note});
 }
-function afterLoad(){ S.loaded=true; render(); initSample(); }
+function afterLoad(){ S.loaded=true; render(); initSample(); renderAccount(); }
+/* ---- вход ---- */
+function showLogin(on){ $('#login').classList.toggle('on',on); }
+async function doAuth(kind){
+  const email=$('#lEmail').value.trim(), password=$('#lPass').value; const err=$('#lErr'); err.textContent='';
+  if(!email||!password){ err.textContent='Нужны email и пароль'; return; }
+  if(!S.sb){ err.textContent='Облако не настроено: ⚙ → Supabase'; return; }
+  try{
+    const r = kind==='up' ? await S.sb.auth.signUp({email,password}) : await S.sb.auth.signInWithPassword({email,password});
+    if(r.error) throw r.error;
+    if(r.data.session){ localStorage.removeItem('dm_local_choice'); await enterCloud(r.data.session.user); }
+    else err.textContent='Аккаунт создан. Подтверди почту по письму и войди.';
+  }catch(e){ err.textContent=e?.message||String(e); }
+}
+async function signOut(){ try{ await S.sb?.auth.signOut(); }catch(e){} S.user=null; localStorage.removeItem('dm_local_choice'); clearMaps(); render(); showLogin(true); renderAccount(); }
+function renderAccount(){
+  const cfg=sbConfig(); $('#sbUrl').value=cfg.url; $('#sbKey').value=cfg.key;
+  $('#sbWho').textContent = S.mode==='cloud' ? 'Вошёл как '+(S.user?.email||'')+'. Данные в облаке за твоим аккаунтом.' : (cfg.url?'Облако настроено, но ты не вошёл. Данные только в этом браузере.':'Не подключено. Данные хранятся только в этом браузере.');
+  $('#sbOut').hidden = S.mode!=='cloud'; $('#sbMigrate').hidden = !(S.mode==='cloud' && loadLocal(LS_KEY).length);
+}
 /* агент через Anthropic API напрямую из браузера, ключ пользователя */
 function initSample(){
   const key=localStorage.getItem('dm_key'); if(!key){ S.sample=null; return; }
@@ -297,13 +400,19 @@ function initSample(){
 }
 /* настройки */
 function initSettings(){
+  $('#lIn').onclick=()=>doAuth('in'); $('#lUp').onclick=()=>doAuth('up'); $('#lLocal').onclick=()=>{ localStorage.setItem('dm_local_choice','1'); enterLocal(); };
+  $('#lPass').onkeydown=e=>{ if(e.key==='Enter') doAuth('in'); };
+  $('#sbSave').onclick=()=>{ const u=$('#sbUrl').value.trim().replace(/\/$/,''), k=$('#sbKey').value.trim(); if(u) localStorage.setItem('dm_sb_url',u); else localStorage.removeItem('dm_sb_url'); if(k) localStorage.setItem('dm_sb_key',k); else localStorage.removeItem('dm_sb_key'); localStorage.removeItem('dm_local_choice'); location.reload(); };
+  $('#sbOut').onclick=signOut;
+  $('#sbMigrate').onclick=async()=>{ const items=loadLocal(LS_KEY); let n=0; for(const o of items){ if(!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions; if(m.has(o.id)) continue; m.set(o.id,o); try{ await cloudUpsert(o); n++; }catch(e){} } saveLocal(); render(); $('#sbWho').textContent='Перенесено в облако: '+n; };
+  $('#sbCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText($('#sbSql').textContent); $('#sbCopy').textContent='Скопировано'; }catch(e){ $('#sbCopy').textContent='Выдели и скопируй вручную'; } };
   $('#setKey').value=localStorage.getItem('dm_key')||''; $('#setModel').value=localStorage.getItem('dm_model')||'';
   $('#setSave').onclick=()=>{ const k=$('#setKey').value.trim(), m=$('#setModel').value.trim(); if(k) localStorage.setItem('dm_key',k); else localStorage.removeItem('dm_key'); if(m) localStorage.setItem('dm_model',m); else localStorage.removeItem('dm_model'); initSample(); $('#setMsg').textContent=S.sample?'ключ сохранён, агент включён':'ключа нет, агент выключен'; if(S.view==='add') wiz.renderWiz(); };
   $('#expBtn').onclick=()=>{ const blob=new Blob([JSON.stringify(dump(),null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='karta-reshenij-'+new Date().toISOString().slice(0,10)+'.json'; document.body.appendChild(a); a.click(); a.remove(); $('#dataMsg').textContent='файл скачан'; };
   $('#impFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const d=JSON.parse(await f.text()); let n=0;
-      for(const x of d.nodes||[]) if(x.id&&x.title){ S.nodes.set(x.id,x); n++; } for(const x of d.edges||[]) if(x.id) S.edges.set(x.id,x); for(const x of d.sessions||[]) if(x.id) S.sessions.set(x.id,x);
-      save(); render(); $('#dataMsg').textContent='импортировано узлов: '+n; }catch(err){ $('#dataMsg').textContent='не удалось прочитать файл'; } e.target.value=''; };
-  $('#wipeBtn').onclick=()=>{ if($('#wipeBtn').dataset.sure){ S.nodes.clear(); S.edges.clear(); S.sessions.clear(); save(); render(); select(null); delete $('#wipeBtn').dataset.sure; $('#wipeBtn').textContent='Очистить всё'; $('#dataMsg').textContent='очищено'; } else { $('#wipeBtn').dataset.sure='1'; $('#wipeBtn').textContent='Точно очистить? нажми ещё раз'; } };
+      for(const x of [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[])]) if(x.id&&x.kind){ await put(x); n++; }
+      $('#dataMsg').textContent='импортировано записей: '+n; }catch(err){ $('#dataMsg').textContent='не удалось прочитать файл'; } e.target.value=''; };
+  $('#wipeBtn').onclick=async()=>{ if($('#wipeBtn').dataset.sure){ const ids=[...S.nodes.keys(),...S.edges.keys(),...S.sessions.keys()]; for(const id of ids) await del(id); select(null); delete $('#wipeBtn').dataset.sure; $('#wipeBtn').textContent='Очистить всё'; $('#dataMsg').textContent='очищено'; } else { $('#wipeBtn').dataset.sure='1'; $('#wipeBtn').textContent='Точно очистить? нажми ещё раз'; } };
 }
 
 /* ============ навигация ============ */
