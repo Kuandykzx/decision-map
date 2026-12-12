@@ -321,7 +321,7 @@ const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','
 const setStatus = t => { $('#status').textContent = t; };
 
 /* ============ хранение: локально или облако (Supabase) ============ */
-const SB_DEFAULT={url:'',key:''}; // можно вписать свой проект Supabase, тогда не нужно вводить на каждом устройстве
+const SB_DEFAULT={url:'https://cootvegcojcfdmwlttuk.supabase.co',key:'sb_publishable_De3foCREXQ4eo4h1s_LSGQ__tY8E5_b'}; // можно вписать свой проект Supabase, тогда не нужно вводить на каждом устройстве
 const LS_KEY='dm_v1';
 S.mode='local'; S.sb=null; S.user=null;
 const lsKey=()=>S.user?LS_KEY+'_'+S.user.id:LS_KEY;
