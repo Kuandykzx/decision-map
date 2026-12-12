@@ -116,9 +116,9 @@ main{flex:1;min-height:0;display:flex;position:relative}
   <div class="empty" id="empty" hidden>
     <div>
       <strong>Карта пока пустая</strong>
-      <p>Добавь первое желание или проблему, или загрузи стартовый набор из наших разборов (корни, убеждения, выгоды и тесты) и дальше дополняй.</p>
-      <button class="btn p" id="seedBtn">Загрузить стартовый набор</button>
-      <button class="btn" data-go="add">Добавить своё</button>
+      <p>Добавь первое желание или проблему — или импортируй файл с прошлыми разборами.</p>
+      <button class="btn p" data-go="add">Добавить</button>
+      <label class="btn" style="display:inline-block">Импорт из файла<input id="impFile2" type="file" accept="application/json" hidden></label>
     </div>
   </div>
 </section>
@@ -409,6 +409,7 @@ function initSettings(){
   $('#setKey').value=localStorage.getItem('dm_key')||''; $('#setModel').value=localStorage.getItem('dm_model')||'';
   $('#setSave').onclick=()=>{ const k=$('#setKey').value.trim(), m=$('#setModel').value.trim(); if(k) localStorage.setItem('dm_key',k); else localStorage.removeItem('dm_key'); if(m) localStorage.setItem('dm_model',m); else localStorage.removeItem('dm_model'); initSample(); $('#setMsg').textContent=S.sample?'ключ сохранён, агент включён':'ключа нет, агент выключен'; if(S.view==='add') wiz.renderWiz(); };
   $('#expBtn').onclick=()=>{ const blob=new Blob([JSON.stringify(dump(),null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='karta-reshenij-'+new Date().toISOString().slice(0,10)+'.json'; document.body.appendChild(a); a.click(); a.remove(); $('#dataMsg').textContent='файл скачан'; };
+  $('#impFile2').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const dt=new DataTransfer(); dt.items.add(f); $('#impFile').files=dt.files; $('#impFile').dispatchEvent(new Event('change')); e.target.value=''; go('settings'); };
   $('#impFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const d=JSON.parse(await f.text()); let n=0;
       for(const x of [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[])]) if(x.id&&x.kind){ await put(x); n++; }
       $('#dataMsg').textContent='импортировано записей: '+n; }catch(err){ $('#dataMsg').textContent='не удалось прочитать файл'; } e.target.value=''; };
@@ -724,59 +725,6 @@ $('#askBtn').onclick=async()=>{
   $('#askBtn').disabled=false;
 };
 function addMsg(who,t){ const d=document.createElement('div'); d.className='msg '+who; d.textContent=t; $('#chat').appendChild(d); d.scrollIntoView({block:'end'}); return d; }
-
-/* ============ стартовый набор (из разборов; создаётся только по клику) ============ */
-$('#seedBtn').onclick=async()=>{
-  const b=$('#seedBtn'); b.disabled=true; b.textContent='Загружаю…';
-  const N={}; const mk=async(key,type,title,note='')=>{ N[key]=(await addNode(type,title,note)).id; };
-  const E=async(a,b,rel)=>addEdge(N[a],N[b],rel);
-  // корни
-  await mk('r_papa','root','«Не высовывайся, что скажут родственники»','Папина линия, род. Стыд перед семьёй, сравнение «кто больше добился».');
-  await mk('r_mama','root','«Останешься без ничего, в ноль»','Мамин страх за меня. Если не добьюсь — пропаду. Хозяин — тот, у кого можно отнять.');
-  await mk('r_earn','root','«Ценность = усталость, надо заслужить»','Своё решение поверх первых двух. Нужда как мотор, благо приходит в комплекте с долгом.');
-  await mk('r_26','root','Решение в 26: «Он меня не слышит, я отвергнут»','Потеря работы, дуа без ответа. Стратегия: перестать просить всерьёз.');
-  // желания
-  await mk('w_money','wish','Зарабатывать от 7 млн в месяц','Планка в 2–3 раза выше нынешней; про рост, не про нужду.');
-  await mk('w_save','wish','Накопления 500 млн тенге');
-  await mk('w_home','wish','Своё жильё в Алматы');
-  await mk('w_owner','wish','Быть хозяином: доля на бумаге, своя дорога','Колонка 1 Кигана: брать своё, оформлять на бумаге, не раздавать из стыда, работать по договорённости.');
-  // проблемы
-  await mk('p_paper','problem','Не поднял с партнёрами и инвестором бумагу и доли','Два года в формате «доля плюс инвест-долг».');
-  await mk('p_games','problem','КС и ПУБГ ночами вместо своего','Членство в братстве, плата временем и сном.');
-  await mk('p_sleep','problem','Плохо сплю, просыпаюсь убитым, опаздываю');
-  await mk('p_conflict','problem','Избегаю конфликтов и разговоров о цифрах');
-  await mk('p_envy','problem','Сжимается, когда слышу про чужой exit','Горло. «Они добились с меньшим талантом».');
-  await mk('p_count','problem','Не посчитал, сколько откладывать и к какому сроку');
-  // чувства
-  await mk('e_shame','emotion','Стыд перед родителями и родней');
-  await mk('e_fear_lose','emotion','Страх потерять, «проебать»');
-  await mk('e_guilt','emotion','Вина за незаслуженное');
-  // убеждения
-  await mk('b_ego','belief','Если беру своё и говорю цифры → я плохой и эгоист','Большое допущение (Kegan).');
-  await mk('b_used','belief','Если перестану играть → я их использовал и ушёл','Большое допущение (Kegan).');
-  await mk('b_rich','belief','Богатый = предатель своих, не делится, забыл');
-  await mk('b_wife','belief','Если разбогатею → жене нужны только деньги, уйдёт','Отказался от этого решения.');
-  await mk('b_merit','belief','Милость надо заслужить; получил без пота — не стою');
-  await mk('b_owner','belief','Иметь своё — значит стать мишенью и мочь всё потерять');
-  // выгоды
-  await mk('v_exam','benefit','Не сдавать экзамен «получится ли у меня самого»');
-  await mk('v_nothing','benefit','Нечего терять — мамино «в ноль» не сбудется');
-  await mk('v_no','benefit','Не отказывать родне, не быть мишенью');
-  await mk('v_member','benefit','Оставаться своим в братстве');
-  await mk('v_motor','benefit','Нужда как мотор — иначе «расслаблюсь»');
-  // действия
-  await mk('a_games','action','Тест: сказать пацанам «выпадаю на 2 недели, вернусь»','Ожидание по допущению: обида, «юзал». Записать, что ответят на самом деле.');
-  await mk('a_number','action','Тест: назвать одну цифру одному человеку из команды','Ожидание по допущению: «эгоист». Записать реальный ответ.');
-  await mk('a_lawyer','action','Юрист: аудит ТОО, конвертация долга в долю, договор участников');
-  // связи
-  await E('p_paper','w_owner','blocks'); await E('p_games','w_money','blocks'); await E('p_sleep','w_money','blocks'); await E('p_conflict','w_owner','blocks'); await E('p_count','w_save','blocks');
-  await E('b_ego','p_conflict','causes'); await E('b_ego','p_paper','causes'); await E('b_used','p_games','causes'); await E('b_merit','w_money','blocks'); await E('b_owner','w_home','blocks'); await E('b_owner','w_owner','blocks'); await E('b_rich','w_save','blocks');
-  await E('v_exam','p_paper','protects'); await E('v_nothing','p_paper','protects'); await E('v_member','p_games','protects'); await E('v_no','w_home','protects'); await E('v_motor','w_money','protects');
-  await E('e_shame','p_envy','feeds'); await E('e_shame','b_rich','feeds'); await E('e_fear_lose','b_owner','feeds'); await E('e_guilt','b_merit','feeds');
-  await E('b_ego','r_papa','voice_of'); await E('b_rich','r_papa','voice_of'); await E('p_envy','r_papa','voice_of'); await E('b_owner','r_mama','voice_of'); await E('e_fear_lose','r_mama','voice_of'); await E('b_merit','r_earn','voice_of'); await E('v_motor','r_earn','voice_of'); await E('b_used','r_papa','same_root');
-  await E('a_games','b_used','tests'); await E('a_number','b_ego','tests'); await E('a_lawyer','p_paper','tests');
-  b.textContent='Загружено'; setStatus('стартовый набор добавлен');
-};
 
 /* ============ старт ============ */
 graph.init(); render(); initSettings(); initStore();
