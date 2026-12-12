@@ -56,7 +56,7 @@ main{flex:1;min-height:0;display:flex;position:relative}
     <button data-v="list">Список</button>
     <button data-v="roots">Корни</button>
     <button data-v="add">+ Добавить</button>
-    <button data-v="agent">Агент</button>
+    <button data-v="agent">Чат</button>
     <button data-v="settings">⚙</button>
   </nav>
   <span class="st" id="status">загрузка…</span>
@@ -200,22 +200,27 @@ main{flex:1;min-height:0;display:flex;position:relative}
   <div class="wiz" id="wiz"></div>
 </section>
 
-<!-- ===== Агент ===== -->
+<!-- ===== Чат ===== -->
 <style>
-#v-agent{padding:12px;max-width:760px;margin:0 auto}
-.chat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;min-height:200px}
-.msg{padding:8px 10px;border-radius:10px;margin-bottom:8px;white-space:pre-wrap}
-.msg.u{background:var(--bg);margin-left:20%}
+#v-agent{padding:12px;max-width:760px;margin:0 auto;display:flex;flex-direction:column;min-height:100%}
+#v-agent.on{display:flex}
+.chat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;flex:1;overflow:auto}
+.msg{padding:9px 11px;border-radius:12px;margin-bottom:8px;white-space:pre-wrap;line-height:1.45}
+.msg.u{background:var(--bg);margin-left:18%}
 .msg.a{border:1px solid var(--line);margin-right:10%}
-.ask{display:flex;gap:8px;margin-top:10px}
-.ask textarea{flex:1;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--card);min-height:60px}
+.msg.sys{color:var(--mut);font-size:12px;text-align:center;border:0;margin:6px 0}
+.ask{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
+.ask textarea{flex:1;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--card);min-height:56px;max-height:160px;resize:vertical}
+.chatbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+.chatbar .kv{flex:1}
+.props{margin-top:10px}
 </style>
 <section class="view" id="v-agent">
-  <div class="hint">Агент видит всю карту (названия, типы, связи) и методику: подсознательная выгода, TAUBA, Immunity to Change, IFS, шаблон страха. Спрашивай о связях, корнях, что разобрать следующим. Это не терапия и не замена живого ведущего.</div>
-  <div class="chat" id="chat"><div class="msg a">Что хочешь посмотреть на карте?</div></div>
-  <div class="ask"><textarea id="askTxt" placeholder="например: какие проблемы сходятся в один корень? что мне тестировать на этой неделе?"></textarea><button class="btn p" id="askBtn">Спросить</button></div>
+  <div class="chatbar"><span class="kv" id="chatInfo">Чат с ведущим: один вопрос за раз, карта и прошлые разборы в контексте.</span><button class="btn s" id="chatExtract" title="Вынести находки из разговора на карту">На карту</button><button class="btn s" id="chatNew">Новый разговор</button></div>
+  <div class="chat" id="chat"></div>
+  <div class="props" id="chatProps"></div>
+  <div class="ask"><textarea id="askTxt" placeholder="пиши как есть — запрос, чувство, ситуацию"></textarea><button class="btn p" id="askBtn">Отправить</button></div>
 </section>
-
 
 <!-- ===== Настройки ===== -->
 <style>
@@ -234,6 +239,7 @@ main{flex:1;min-height:0;display:flex;position:relative}
         <li>supabase.com → New project → любое имя, регион поближе.</li>
         <li>Settings → API: скопируй Project URL и anon public key, вставь сюда.</li>
         <li>Authentication → Providers → Email: включи. Если не хочешь подтверждать почту, выключи «Confirm email».</li>
+        <li>Edge Functions → Deploy a new function → имя <b>chat</b> → вставь код из <a href="https://github.com/Kuandykzx/decision-map/blob/main/supabase/functions/chat/index.ts">supabase/functions/chat/index.ts</a> → Deploy. Затем Edge Functions → Secrets → добавь <b>ANTHROPIC_API_KEY</b> (ключ с console.anthropic.com).</li>
         <li>SQL Editor → New query → вставь и выполни:</li>
       </ol>
       <pre id="sbSql" style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px">create table public.items (
@@ -249,7 +255,7 @@ create policy "own rows" on public.items
 create index items_user_idx on public.items(user_id);</pre>
       <button class="btn s" id="sbCopy">Скопировать SQL</button>
     </details></div>
-  <div class="set"><h3>Агент (Anthropic API)</h3><p>Ключ хранится только в этом браузере на этом устройстве и отправляется напрямую в api.anthropic.com. Без ключа всё работает, кроме диагностики и вопросов агенту. Ключ берётся в console.anthropic.com.</p>
+  <div class="set"><h3>Агент (Anthropic API)</h3><p>Локальный режим: ключ хранится только в этом браузере и уходит напрямую в api.anthropic.com. В облачном режиме ключ здесь не нужен — он лежит на сервере в секретах функции <code>chat</code> (см. инструкцию в разделе выше).</p>
     <input id="setKey" type="password" placeholder="sk-ant-…"><input id="setModel" placeholder="модель, по умолчанию claude-sonnet-5-5">
     <div class="acts"><button class="btn p" id="setSave">Сохранить</button><span class="kv" id="setMsg"></span></div></div>
   <div class="set" id="lockSet"><h3>Пароль на этом устройстве</h3><p id="lockMsg">Без пароля. Данные в браузере лежат открыто.</p>
@@ -308,7 +314,7 @@ const RELS = {
 const STATUS = {open:'открыто', working:'в работе', done:'закрыто'};
 
 /* ============ состояние ============ */
-const S = { nodes:new Map(), edges:new Map(), sessions:new Map(), sel:null, view:'map', db:null, col:null, sample:null, uid:null, online:false, typeFilter:new Set() };
+const S = { nodes:new Map(), edges:new Map(), sessions:new Map(), msgs:new Map(), sel:null, view:'map', db:null, col:null, sample:null, uid:null, online:false, typeFilter:new Set() };
 const $ = s => document.querySelector(s);
 const uid = p => p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -319,10 +325,10 @@ const SB_DEFAULT={url:'',key:''}; // можно вписать свой прое
 const LS_KEY='dm_v1';
 S.mode='local'; S.sb=null; S.user=null;
 const lsKey=()=>S.user?LS_KEY+'_'+S.user.id:LS_KEY;
-function clearMaps(){ S.nodes.clear(); S.edges.clear(); S.sessions.clear(); }
-function ingest(list){ for(const o of list){ if(!o||!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:o.kind==='session'?S.sessions:null; if(m) m.set(o.id,o); } }
-async function loadLocal(key){ try{ let raw=localStorage.getItem(key); if(!raw) return []; if(raw.startsWith('{"iv"')){ if(!S.lockKey) return []; raw=await decStr(S.lockKey,raw); } const d=JSON.parse(raw); return [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[])]; }catch(e){ return []; } }
-function dump(){ return {v:1,exported:new Date().toISOString(),nodes:[...S.nodes.values()],edges:[...S.edges.values()],sessions:[...S.sessions.values()]}; }
+function clearMaps(){ S.nodes.clear(); S.edges.clear(); S.sessions.clear(); S.msgs.clear(); }
+function ingest(list){ for(const o of list){ if(!o||!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:o.kind==='session'?S.sessions:o.kind==='msg'?S.msgs:null; if(m) m.set(o.id,o); } }
+async function loadLocal(key){ try{ let raw=localStorage.getItem(key); if(!raw) return []; if(raw.startsWith('{"iv"')){ if(!S.lockKey) return []; raw=await decStr(S.lockKey,raw); } const d=JSON.parse(raw); return [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[]),...(d.msgs||[])]; }catch(e){ return []; } }
+function dump(){ return {v:1,exported:new Date().toISOString(),nodes:[...S.nodes.values()],edges:[...S.edges.values()],sessions:[...S.sessions.values()],msgs:[...S.msgs.values()]}; }
 let saveSeq=0;
 async function saveLocal(){ const my=++saveSeq; try{ let txt=JSON.stringify(dump()); if(S.lockKey) txt=await encStr(S.lockKey,txt); if(my!==saveSeq) return; localStorage.setItem(lsKey(),txt); }catch(e){ setStatus('кэш не записался: '+(e?.message||e)); } }
 /* ---- локальный пароль: AES-GCM поверх localStorage ---- */
@@ -370,13 +376,13 @@ async function cloudUpsert(o){
 }
 async function put(obj){
   const o={...obj,updated:Date.now()}; if(!o.created) o.created=o.updated;
-  const map=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions; map.set(o.id,o); saveLocal(); render();
+  const map=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:o.kind==='msg'?S.msgs:S.sessions; map.set(o.id,o); saveLocal(); if(o.kind!=='msg') render();
   if(S.mode==='cloud'){ try{ setStatus('сохраняю…'); await cloudUpsert(o); setStatus('сохранено в облаке'); }catch(e){ setStatus('не сохранилось в облако: '+(e?.message||e)); } }
   else setStatus('сохранено на устройстве');
   return o;
 }
 async function del(id){
-  S.nodes.delete(id); S.edges.delete(id); S.sessions.delete(id); saveLocal(); render();
+  S.nodes.delete(id); S.edges.delete(id); S.sessions.delete(id); S.msgs.delete(id); saveLocal(); render();
   if(S.mode==='cloud'){ try{ const {error}=await S.sb.from('items').delete().eq('id',id); if(error) throw error; }catch(e){ setStatus('не удалилось в облаке: '+(e?.message||e)); } }
 }
 async function delNode(id){
@@ -390,7 +396,7 @@ function addEdge(from,to,rel,note=''){
   for(const e of S.edges.values()) if(e.from===from&&e.to===to&&e.rel===rel) return e;
   return put({kind:'edge',id:uid('e'),from,to,rel,note});
 }
-function afterLoad(){ S.loaded=true; render(); initSample(); renderAccount(); }
+function afterLoad(){ S.loaded=true; render(); initSample(); renderAccount(); renderChat(); if(S.view==='add') wiz.renderWiz(); }
 /* ---- вход ---- */
 function showLogin(on,mode){ $('#login').classList.toggle('on',on); if(on){ const lock=mode==='lock'; $('#lCloud').hidden=lock; $('#lLock').hidden=!lock; $('#lSub').textContent=lock?'Введи пароль — данные на этом устройстве зашифрованы.':'Войди — данные хранятся за твоим аккаунтом и доступны с любого устройства.'; $('#lErr').textContent=''; setTimeout(()=>$(lock?'#lkPass':'#lEmail').focus(),50); } }
 async function doAuth(kind){
@@ -411,16 +417,32 @@ function renderAccount(){
   $('#sbOut').hidden = S.mode!=='cloud'; $('#sbMigrate').hidden = S.mode!=='cloud';
   const li=lockInfo(); $('#lockMsg').textContent = li ? 'Пароль установлен. Данные на устройстве зашифрованы; спрашивается при каждом открытии.' : 'Без пароля. Данные в браузере лежат открыто.'; $('#lockOffBtn').hidden=!li; $('#lockSetBtn').textContent = li?'Сменить пароль':'Поставить пароль';
 }
-/* агент через Anthropic API напрямую из браузера, ключ пользователя */
+/* ---- LLM: через серверную функцию Supabase (облако) или напрямую со своим ключом (локально) ---- */
+async function llmRequest(body){
+  if(S.mode==='cloud' && S.sb){
+    const {data:{session}}=await S.sb.auth.getSession(); if(!session) throw new Error('нет сессии');
+    const cfg=sbConfig();
+    return fetch(cfg.url+'/functions/v1/chat',{method:'POST',headers:{'content-type':'application/json','apikey':cfg.key,'Authorization':'Bearer '+session.access_token},body:JSON.stringify(body)});
+  }
+  const key=localStorage.getItem('dm_key'); if(!key) throw new Error('нет ключа API');
+  return fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
+}
+async function llm({system='',messages,stream=false,onText,max_tokens=2500}){
+  const model=localStorage.getItem('dm_model')||'claude-sonnet-5-5';
+  const r=await llmRequest({model,max_tokens,system:system||undefined,messages,stream});
+  if(!r.ok){ let t=''; try{ const j=await r.json(); t=j?.error?.message||j?.error||''; }catch(e){} throw new Error('API '+r.status+(t?': '+t:'')); }
+  if(!stream){ const j=await r.json(); const text=(j.content||[]).map(c=>c.text||'').join(''); onText?.({text}); return {text}; }
+  const reader=r.body.getReader(); const dec=new TextDecoder(); let buf='', text='';
+  while(true){ const {value,done}=await reader.read(); if(done) break; buf+=dec.decode(value,{stream:true});
+    const lines=buf.split('\n'); buf=lines.pop();
+    for(const ln of lines){ if(!ln.startsWith('data:')) continue; const d=ln.slice(5).trim(); if(!d||d==='[DONE]') continue;
+      try{ const ev=JSON.parse(d); if(ev.type==='content_block_delta'&&ev.delta?.text){ text+=ev.delta.text; onText?.({text,delta:ev.delta.text}); } if(ev.type==='error') throw new Error(ev.error?.message||'stream error'); }catch(e){ if(e.message&&!e.message.includes('JSON')) throw e; } } }
+  return {text};
+}
+function llmAvailable(){ return (S.mode==='cloud'&&!!S.sb) || !!localStorage.getItem('dm_key'); }
 function initSample(){
-  const key=localStorage.getItem('dm_key'); if(!key){ S.sample=null; return; }
-  const call=async(prompt,opts={})=>{
-    const model=localStorage.getItem('dm_model')||'claude-sonnet-5-5';
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-      body:JSON.stringify({model,max_tokens:2500,messages:[{role:'user',content:prompt}]})});
-    if(!r.ok){ let t=''; try{ t=(await r.json())?.error?.message||''; }catch(e){} throw new Error('API '+r.status+(t?': '+t:'')); }
-    const j=await r.json(); const text=(j.content||[]).map(c=>c.text||'').join(''); opts.onText?.({text}); return {text};
-  };
+  if(!llmAvailable()){ S.sample=null; return; }
+  const call=async(prompt,opts={})=>llm({messages:[{role:'user',content:prompt}],onText:opts.onText});
   call.json=async(p,o)=>{ const {text}=await call(p,o); const m=text.match(/\{[\s\S]*\}/); return JSON.parse(m?m[0]:text); };
   S.sample=call;
 }
@@ -435,23 +457,23 @@ function initSettings(){
   $('#lockOffBtn').onclick=async()=>{ lockOff(); await saveLocal(); renderAccount(); setStatus('локально, без входа'); };
   $('#sbSave').onclick=()=>{ const u=$('#sbUrl').value.trim().replace(/\/$/,''), k=$('#sbKey').value.trim(); if(u) localStorage.setItem('dm_sb_url',u); else localStorage.removeItem('dm_sb_url'); if(k) localStorage.setItem('dm_sb_key',k); else localStorage.removeItem('dm_sb_key'); localStorage.removeItem('dm_local_choice'); location.reload(); };
   $('#sbOut').onclick=signOut;
-  $('#sbMigrate').onclick=async()=>{ const items=await loadLocal(LS_KEY); let n=0; for(const o of items){ if(!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:S.sessions; if(m.has(o.id)) continue; m.set(o.id,o); try{ await cloudUpsert(o); n++; }catch(e){} } saveLocal(); render(); $('#sbWho').textContent='Перенесено в облако: '+n; };
+  $('#sbMigrate').onclick=async()=>{ const items=await loadLocal(LS_KEY); let n=0; for(const o of items){ if(!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:o.kind==='msg'?S.msgs:S.sessions; if(m.has(o.id)) continue; m.set(o.id,o); try{ await cloudUpsert(o); n++; }catch(e){} } saveLocal(); render(); $('#sbWho').textContent='Перенесено в облако: '+n; };
   $('#sbCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText($('#sbSql').textContent); $('#sbCopy').textContent='Скопировано'; }catch(e){ $('#sbCopy').textContent='Выдели и скопируй вручную'; } };
   $('#setKey').value=localStorage.getItem('dm_key')||''; $('#setModel').value=localStorage.getItem('dm_model')||'';
-  $('#setSave').onclick=()=>{ const k=$('#setKey').value.trim(), m=$('#setModel').value.trim(); if(k) localStorage.setItem('dm_key',k); else localStorage.removeItem('dm_key'); if(m) localStorage.setItem('dm_model',m); else localStorage.removeItem('dm_model'); initSample(); $('#setMsg').textContent=S.sample?'ключ сохранён, агент включён':'ключа нет, агент выключен'; if(S.view==='add') wiz.renderWiz(); };
+  $('#setSave').onclick=()=>{ const k=$('#setKey').value.trim(), m=$('#setModel').value.trim(); if(k) localStorage.setItem('dm_key',k); else localStorage.removeItem('dm_key'); if(m) localStorage.setItem('dm_model',m); else localStorage.removeItem('dm_model'); initSample(); renderChat(); $('#setMsg').textContent=S.sample?'ключ сохранён, агент включён':'ключа нет, агент выключен'; if(S.view==='add') wiz.renderWiz(); };
   $('#expBtn').onclick=()=>{ const blob=new Blob([JSON.stringify(dump(),null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='karta-reshenij-'+new Date().toISOString().slice(0,10)+'.json'; document.body.appendChild(a); a.click(); a.remove(); $('#dataMsg').textContent='файл скачан'; };
   $('#impFile2').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const dt=new DataTransfer(); dt.items.add(f); $('#impFile').files=dt.files; $('#impFile').dispatchEvent(new Event('change')); e.target.value=''; go('settings'); };
   $('#impFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const d=JSON.parse(await f.text()); let n=0;
-      for(const x of [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[])]) if(x.id&&x.kind){ await put(x); n++; }
+      for(const x of [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[]),...(d.msgs||[])]) if(x.id&&x.kind){ await put(x); n++; }
       $('#dataMsg').textContent='импортировано записей: '+n; }catch(err){ $('#dataMsg').textContent='не удалось прочитать файл'; } e.target.value=''; };
-  $('#wipeBtn').onclick=async()=>{ if($('#wipeBtn').dataset.sure){ const ids=[...S.nodes.keys(),...S.edges.keys(),...S.sessions.keys()]; for(const id of ids) await del(id); select(null); delete $('#wipeBtn').dataset.sure; $('#wipeBtn').textContent='Очистить всё'; $('#dataMsg').textContent='очищено'; } else { $('#wipeBtn').dataset.sure='1'; $('#wipeBtn').textContent='Точно очистить? нажми ещё раз'; } };
+  $('#wipeBtn').onclick=async()=>{ if($('#wipeBtn').dataset.sure){ const ids=[...S.nodes.keys(),...S.edges.keys(),...S.sessions.keys(),...S.msgs.keys()]; for(const id of ids) await del(id); select(null); delete $('#wipeBtn').dataset.sure; $('#wipeBtn').textContent='Очистить всё'; $('#dataMsg').textContent='очищено'; } else { $('#wipeBtn').dataset.sure='1'; $('#wipeBtn').textContent='Точно очистить? нажми ещё раз'; } };
 }
 
 /* ============ навигация ============ */
 function go(v){ S.view=v; document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on', x.id==='v-'+v));
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
   $('#panel').classList.toggle('on', !!S.sel && (v==='map'||v==='list'||v==='roots'));
-  if(v==='map') setTimeout(()=>graph.resize(),0); }
+  if(v==='map') setTimeout(()=>graph.resize(),0); if(v==='agent') renderChat(); }
 $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) go(b.dataset.v); });
 document.addEventListener('click',e=>{ const g=e.target.closest('[data-go]'); if(g) go(g.dataset.go); });
 
@@ -579,6 +601,7 @@ function renderPanel(){
 
 /* ============ анкеты ============ */
 const METHODS = {
+  chat: { n:'Чат с ведущим', for:[], steps:[] },
   vygoda_wish: { n:'Подсознательная выгода (хочу и нет)', for:['wish'], steps:[
     {k:'situation', q:'Когда в последний раз ты упирался в это? Кто был рядом, где это в теле?', h:'Проблема фиксируется как сцена, не как тема. Если тело спокойно — это задача, а не проблема.'},
     {k:'need', q:'Чего это желание на самом деле про? Для чего оно?', h:'Переспроси себя, пока ответ не станет состоянием, а не вещью: «быть своим», «быть автором», «не доказывать». Если в ответе есть зритель — назови, кто.'},
@@ -743,20 +766,72 @@ ${qa}
 })();
 function renderWizTypes(){ if(!$('#wiz').innerHTML) wiz.renderWiz(); }
 
-/* ============ агент (свободный вопрос) ============ */
-$('#askBtn').onclick=async()=>{
+/* ============ чат с ведущим ============ */
+const CHAT_PERSONA = `Ты ведёшь разговор так же, как ведущий в наших разборах: тепло, прямо, на «ты», коротко. Один вопрос за раз. Не читаешь лекций и не даёшь списков без нужды. Записываешь, что человек сказал, и предлагаешь интерпретации как гипотезы, которые он может поправить. Если человек пишет «хочу просто поныть» — слушаешь без вопросов. Если человек в остром горе или кризисе — не разбираешь, остаёшься рядом, и при признаках опасности для жизни прямо советуешь обратиться к живому человеку и в службу помощи. Регрессию и индукцию в чате не делаешь — говоришь, что это работа с живым ведущим. Ты не терапевт и не муфтий; в вопросах веры опираешься на то, что человек сам считает истиной, и предлагаешь уточнить у знающих.`;
+function chatThread(){ return localStorage.getItem('dm_thread')||'t1'; }
+function chatMsgs(){ const t=chatThread(); return [...S.msgs.values()].filter(m=>(m.thread||'t1')===t).sort((a,b)=>a.created-b.created); }
+function renderChat(){
+  const box=$('#chat'); const ms=chatMsgs();
+  box.innerHTML = ms.length? ms.map(m=>`<div class="msg ${m.role==='user'?'u':'a'}" data-id="${m.id}"></div>`).join('') : '<div class="msg sys">Начни с запроса, ситуации или просто с того, что сейчас внутри.</div>';
+  box.querySelectorAll('.msg[data-id]').forEach(d=>{ d.textContent=S.msgs.get(d.dataset.id)?.content||''; });
+  box.scrollTop=box.scrollHeight;
+  $('#chatInfo').textContent = llmAvailable()? 'Ведущий видит карту и прошлые разборы. Один вопрос за раз.' : (S.mode==='cloud'?'Серверная функция chat не настроена (⚙).':'Нет ключа API (⚙) — чат выключен.');
+}
+function chatContext(){
+  const roots=[...S.nodes.values()].filter(n=>n.type==='root').map(n=>'— '+n.title+(n.note?': '+n.note.slice(0,160):'')).join('\n');
+  const working=[...S.nodes.values()].filter(n=>n.status==='working').map(n=>'— ['+TYPES[n.type]?.n+'] '+n.title).join('\n');
+  const sessions=[...S.sessions.values()].sort((a,b)=>b.created-a.created).slice(0,8).map(s=>`[${METHODS[s.method]?.n||s.method}] ${S.nodes.get(s.nodeId)?.title||''}: ${(s.summary||'').slice(0,400)}${s.decision?'\nРешение: '+s.decision.slice(0,300):''}`).join('\n\n');
+  return `${CHAT_PERSONA}\n\n${wiz.METHOD_RULES}\n\nКОРНИ ЧЕЛОВЕКА:\n${roots||'(нет)'}\n\nВ РАБОТЕ СЕЙЧАС:\n${working||'(нет)'}\n\nПОСЛЕДНИЕ РАЗБОРЫ:\n${sessions||'(нет)'}\n\nВСЯ КАРТА (кратко):\n${wiz.graphContext().slice(0,12000)}`;
+}
+async function sendChat(){
   const t=$('#askTxt').value.trim(); if(!t) return;
-  if(!S.sample){ addMsg('a','Агент выключен: добавь ключ API в настройках (⚙).'); return; }
-  addMsg('u',t); $('#askTxt').value=''; const m=addMsg('a','Думаю…'); $('#askBtn').disabled=true;
+  if(!llmAvailable()){ renderChat(); return; }
+  $('#askTxt').value=''; const thread=chatThread();
+  await put({kind:'msg',id:uid('m'),thread,role:'user',content:t,created:Date.now()}); renderChat();
+  const box=$('#chat'); const live=document.createElement('div'); live.className='msg a'; live.textContent='…'; box.appendChild(live); box.scrollTop=box.scrollHeight;
+  $('#askBtn').disabled=true;
   try{
-    const sessions=[...S.sessions.values()].slice(-6).map(s=>`[${METHODS[s.method]?.n}] ${S.nodes.get(s.nodeId)?.title||''}: ${(s.summary||'').slice(0,300)}`).join('\n');
-    const r=await S.sample(`${wiz.METHOD_RULES}\n\nКАРТА:\n${wiz.graphContext()}\n\nПОСЛЕДНИЕ РАЗБОРЫ:\n${sessions||'(нет)'}\n\nВОПРОС: ${t}\n\nОтветь коротко (до 150 слов), конкретно, ссылаясь на названия узлов. Если уместно — предложи, какой узел разобрать следующим и каким методом.`,{modelTier:'default',cache:false,onText:({text})=>{m.textContent=text||'Думаю…';}});
-    m.textContent=r.text;
-  }catch(e){ m.textContent='Не получилось: '+(e?.message||e?.code||e); }
-  $('#askBtn').disabled=false;
+    const hist=chatMsgs().slice(-30).map(m=>({role:m.role,content:m.content}));
+    const r=await llm({system:chatContext(),messages:hist,stream:true,max_tokens:1500,onText:({text})=>{ live.textContent=text; box.scrollTop=box.scrollHeight; }});
+    await put({kind:'msg',id:uid('m'),thread,role:'assistant',content:r.text,created:Date.now()});
+  }catch(e){ live.textContent='Не получилось: '+(e?.message||e); }
+  $('#askBtn').disabled=false; renderChat(); $('#askTxt').focus();
+}
+$('#askBtn').onclick=sendChat;
+$('#askTxt').onkeydown=e=>{ if((e.metaKey||e.ctrlKey)&&e.key==='Enter') sendChat(); };
+$('#chatNew').onclick=()=>{ if(!chatMsgs().length) return; localStorage.setItem('dm_thread','t'+Date.now().toString(36)); renderChat(); $('#chatProps').innerHTML=''; };
+$('#chatExtract').onclick=async()=>{
+  const ms=chatMsgs().slice(-40); if(!ms.length||!S.sample) return; const b=$('#chatExtract'); b.disabled=true; b.textContent='Извлекаю…';
+  const transcript=ms.map(m=>(m.role==='user'?'Человек: ':'Ведущий: ')+m.content).join('\n\n');
+  const prompt=`${wiz.METHOD_RULES}\n\nТЕКУЩАЯ КАРТА ЧЕЛОВЕКА:\n${wiz.graphContext()}\n\nРАЗГОВОР:\n${transcript}\n\nИзвлеки из разговора то, что стоит положить на карту. Верни ТОЛЬКО JSON такой формы:\n{"summary":"3–5 абзацев: что нашлось в разговоре, своими словами, на ты","ns":"","assumption":"","new_decision":"если в разговоре прозвучало новое решение — оно, иначе пустая строка","test":"если договорились о действии — оно, иначе пустая строка","nodes":[{"tmp":"a","type":"wish|problem|emotion|belief|benefit|root|action|part","title":"короткое название","note":"1–2 предложения"}],"edges":[{"from":"<id существующего узла или tmp>","to":"<id или tmp>","rel":"blocks|protects|causes|feeds|same_root|voice_of|tests|part_of"}],"next_question":""}\nНе дублируй узлы, которые уже есть на карте — связывай с ними по id. Не больше 8 новых узлов.`;
+  try{ const d=await S.sample.json(prompt); proposalsUI($('#chatProps'),d,null,()=>{ $('#chatProps').innerHTML=''; go('map'); }); }
+  catch(e){ $('#chatProps').innerHTML=`<div class="err">Не получилось: ${esc(e?.message||e)}</div>`; }
+  b.disabled=false; b.textContent='На карту';
 };
-function addMsg(who,t){ const d=document.createElement('div'); d.className='msg '+who; d.textContent=t; $('#chat').appendChild(d); d.scrollIntoView({block:'end'}); return d; }
-
+/* общий блок предложений «добавить на карту» */
+function proposalsUI(box,d,baseNodeId,onDone){
+  const nodes=Array.isArray(d.nodes)?d.nodes.filter(x=>x&&TYPES[x.type]&&x.title):[]; const edges=Array.isArray(d.edges)?d.edges.filter(x=>x&&x.from&&x.to&&RELS[x.rel]):[];
+  const name=id=>{ const t=nodes.find(x=>x.tmp===id); if(t) return t.title+' (новый)'; const n=S.nodes.get(id); return n?n.title:id; };
+  box.innerHTML=`<div class="diag"><h4>Находки</h4>${esc(d.summary||'')}${d.ns?`\n\nН/С: ${esc(d.ns)}`:''}${d.assumption?`\nДопущение: ${esc(d.assumption)}`:''}${d.next_question?`\n\nВопрос: ${esc(d.next_question)}`:''}</div>
+    <div class="diag"><h4>Добавить на карту</h4>
+    ${nodes.map((x,i)=>`<label class="prop"><input type="checkbox" data-n="${i}" checked><div><div class="ty">${TYPES[x.type].n}</div><div>${esc(x.title)}</div><div class="ty">${esc(x.note||'')}</div></div></label>`).join('')||'<div class="ty">новых узлов нет</div>'}
+    ${edges.map((x,i)=>`<label class="prop"><input type="checkbox" data-e="${i}" checked><div class="ty">связь</div><div>${esc(name(x.from))} <b>${RELS[x.rel]}</b> ${esc(name(x.to))}</div></label>`).join('')}
+    <div class="row" style="margin-top:10px"><label>Новое решение (своими словами)</label><textarea id="pDec">${esc(d.new_decision||'')}</textarea></div>
+    <div class="row"><label>Тест / действие</label><input id="pTest" value="${esc(d.test||'')}"></div>
+    <div class="acts"><button class="btn p" id="pAccept">Принять и сохранить</button><button class="btn" id="pCancel">Отмена</button></div></div>`;
+  box.querySelector('#pCancel').onclick=()=>{ box.innerHTML=''; };
+  box.querySelector('#pAccept').onclick=async()=>{
+    const map={};
+    for(const [i,x] of nodes.entries()){ if(box.querySelector(`[data-n="${i}"]`).checked){ const nn=await addNode(x.type,x.title,x.note||''); map[x.tmp]=nn.id; } }
+    const res=id=>map[id]||(S.nodes.has(id)?id:null);
+    for(const [i,x] of edges.entries()){ if(box.querySelector(`[data-e="${i}"]`).checked){ const f=res(x.from), t=res(x.to); if(f&&t) await addEdge(f,t,x.rel); } }
+    const dec=box.querySelector('#pDec').value.trim(), test=box.querySelector('#pTest').value.trim();
+    await put({kind:'session',id:uid('s'),nodeId:baseNodeId,method:baseNodeId?'chat':'chat',answers:null,summary:d.summary||'',ns:d.ns||'',assumption:d.assumption||'',decision:dec,test});
+    if(baseNodeId){ const n0=S.nodes.get(baseNodeId); await put({...n0,status:'working',meta_decision:dec||n0.meta_decision||'',meta_test:test||n0.meta_test||''}); }
+    if(test){ const a=await addNode('action',test.slice(0,80),test,{status:'open'}); const target=baseNodeId||Object.values(map)[0]; if(target) await addEdge(a.id,target,'tests'); }
+    onDone?.();
+  };
+}
 /* ============ старт ============ */
 graph.init(); render(); initSettings(); initStore();
 </script>
