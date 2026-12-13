@@ -118,6 +118,7 @@ main{flex:1;min-height:0;display:flex;position:relative}
 <section class="view on" id="v-map">
   <div id="graph"></div>
   <div class="gfilter" id="gfilter"></div>
+  <button class="btn s" id="fitBtn" style="position:absolute;left:10px;top:10px" title="Показать всё">⌖ Вся карта</button>
   <div class="legend" id="legend"></div>
   <div class="empty" id="empty" hidden>
     <div>
@@ -202,7 +203,7 @@ main{flex:1;min-height:0;display:flex;position:relative}
 
 <!-- ===== Чат ===== -->
 <style>
-#v-agent{padding:12px;max-width:760px;margin:0 auto;display:flex;flex-direction:column;min-height:100%}
+#v-agent{padding:12px;max-width:760px;margin:0 auto;flex-direction:column;min-height:100%}
 #v-agent.on{display:flex}
 .chat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;flex:1;overflow:auto}
 .msg{padding:9px 11px;border-radius:12px;margin-bottom:8px;white-space:pre-wrap;line-height:1.45}
@@ -396,6 +397,14 @@ function addEdge(from,to,rel,note=''){
   for(const e of S.edges.values()) if(e.from===from&&e.to===to&&e.rel===rel) return e;
   return put({kind:'edge',id:uid('e'),from,to,rel,note});
 }
+async function putMany(list){
+  const now=Date.now(); const out=[];
+  for(const x of list){ if(!x||!x.id||!x.kind) continue; const o={...x,updated:x.updated||now,created:x.created||now}; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:o.kind==='msg'?S.msgs:o.kind==='session'?S.sessions:null; if(!m) continue; m.set(o.id,o); out.push(o); }
+  saveLocal(); render(); renderChat();
+  if(S.mode==='cloud'){ for(let i=0;i<out.length;i+=100){ const chunk=out.slice(i,i+100).map(o=>({id:o.id,kind:o.kind,data:o,updated:o.updated})); setStatus(`сохраняю в облако ${Math.min(i+100,out.length)}/${out.length}…`); const {error}=await S.sb.from('items').upsert(chunk); if(error) throw error; } setStatus('сохранено в облаке'); }
+  return out.length;
+}
+async function importData(d){ return putMany([...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[]),...(d.msgs||[])]); }
 function afterLoad(){ S.loaded=true; render(); initSample(); renderAccount(); renderChat(); if(S.view==='add') wiz.renderWiz(); }
 /* ---- вход ---- */
 function showLogin(on,mode){ $('#login').classList.toggle('on',on); if(on){ const lock=mode==='lock'; $('#lCloud').hidden=lock; $('#lLock').hidden=!lock; $('#lSub').textContent=lock?'Введи пароль — данные на этом устройстве зашифрованы.':'Войди — данные хранятся за твоим аккаунтом и доступны с любого устройства.'; $('#lErr').textContent=''; setTimeout(()=>$(lock?'#lkPass':'#lEmail').focus(),50); } }
@@ -457,15 +466,14 @@ function initSettings(){
   $('#lockOffBtn').onclick=async()=>{ lockOff(); await saveLocal(); renderAccount(); setStatus('локально, без входа'); };
   $('#sbSave').onclick=()=>{ const u=$('#sbUrl').value.trim().replace(/\/$/,''), k=$('#sbKey').value.trim(); if(u) localStorage.setItem('dm_sb_url',u); else localStorage.removeItem('dm_sb_url'); if(k) localStorage.setItem('dm_sb_key',k); else localStorage.removeItem('dm_sb_key'); localStorage.removeItem('dm_local_choice'); location.reload(); };
   $('#sbOut').onclick=signOut;
-  $('#sbMigrate').onclick=async()=>{ const items=await loadLocal(LS_KEY); let n=0; for(const o of items){ if(!o.id) continue; const m=o.kind==='node'?S.nodes:o.kind==='edge'?S.edges:o.kind==='msg'?S.msgs:S.sessions; if(m.has(o.id)) continue; m.set(o.id,o); try{ await cloudUpsert(o); n++; }catch(e){} } saveLocal(); render(); $('#sbWho').textContent='Перенесено в облако: '+n; };
+  $('#sbMigrate').onclick=async()=>{ const items=(await loadLocal(LS_KEY)).filter(o=>o.id&&!(S.nodes.has(o.id)||S.edges.has(o.id)||S.sessions.has(o.id)||S.msgs.has(o.id))); try{ const n=await putMany(items); $('#sbWho').textContent='Перенесено в облако: '+n; }catch(e){ $('#sbWho').textContent='не удалось: '+(e?.message||e); } };
   $('#sbCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText($('#sbSql').textContent); $('#sbCopy').textContent='Скопировано'; }catch(e){ $('#sbCopy').textContent='Выдели и скопируй вручную'; } };
   $('#setKey').value=localStorage.getItem('dm_key')||''; $('#setModel').value=localStorage.getItem('dm_model')||'';
   $('#setSave').onclick=()=>{ const k=$('#setKey').value.trim(), m=$('#setModel').value.trim(); if(k) localStorage.setItem('dm_key',k); else localStorage.removeItem('dm_key'); if(m) localStorage.setItem('dm_model',m); else localStorage.removeItem('dm_model'); initSample(); renderChat(); $('#setMsg').textContent=S.sample?'ключ сохранён, агент включён':'ключа нет, агент выключен'; if(S.view==='add') wiz.renderWiz(); };
   $('#expBtn').onclick=()=>{ const blob=new Blob([JSON.stringify(dump(),null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='karta-reshenij-'+new Date().toISOString().slice(0,10)+'.json'; document.body.appendChild(a); a.click(); a.remove(); $('#dataMsg').textContent='файл скачан'; };
   $('#impFile2').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const dt=new DataTransfer(); dt.items.add(f); $('#impFile').files=dt.files; $('#impFile').dispatchEvent(new Event('change')); e.target.value=''; go('settings'); };
-  $('#impFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const d=JSON.parse(await f.text()); let n=0;
-      for(const x of [...(d.nodes||[]),...(d.edges||[]),...(d.sessions||[]),...(d.msgs||[])]) if(x.id&&x.kind){ await put(x); n++; }
-      $('#dataMsg').textContent='импортировано записей: '+n; }catch(err){ $('#dataMsg').textContent='не удалось прочитать файл'; } e.target.value=''; };
+  $('#impFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const d=JSON.parse(await f.text()); const n=await importData(d);
+      $('#dataMsg').textContent='импортировано записей: '+n; }catch(err){ $('#dataMsg').textContent='не удалось импортировать: '+(err?.message||err); } e.target.value=''; };
   $('#wipeBtn').onclick=async()=>{ if($('#wipeBtn').dataset.sure){ const ids=[...S.nodes.keys(),...S.edges.keys(),...S.sessions.keys(),...S.msgs.keys()]; for(const id of ids) await del(id); select(null); delete $('#wipeBtn').dataset.sure; $('#wipeBtn').textContent='Очистить всё'; $('#dataMsg').textContent='очищено'; } else { $('#wipeBtn').dataset.sure='1'; $('#wipeBtn').textContent='Точно очистить? нажми ещё раз'; } };
 }
 
@@ -503,7 +511,8 @@ const graph = (()=>{
     zoom = d3.zoom().scaleExtent([.25,3]).on('zoom',ev=>g.attr('transform',ev.transform)); svg.call(zoom);
     svg.on('click',ev=>{ if(ev.target===svg.node()) select(null); });
     sim = d3.forceSimulation().force('link',d3.forceLink().id(d=>d.id).distance(l=>l.rel==='same_root'?70:95).strength(.6))
-      .force('charge',d3.forceManyBody().strength(-260)).force('collide',d3.forceCollide(26)).on('tick',tick);
+      .force('charge',d3.forceManyBody().strength(-180)).force('collide',d3.forceCollide(24)).on('tick',tick).on('end',()=>{ if(!userZoomed) fit(); });
+    svg.on('wheel.mark',()=>{ userZoomed=true; });
     resize(); window.addEventListener('resize',resize);
   }
   function resize(){ W=el.clientWidth; H=el.clientHeight; if(sim) sim.force('center',d3.forceCenter(W/2,H/2)).alpha(.3).restart(); }
@@ -539,8 +548,12 @@ const graph = (()=>{
     nodeSel.attr('cx',d=>d.x).attr('cy',d=>d.y);
     lblSel.attr('x',d=>d.x).attr('y',d=>d.y+22+Math.min(10,degree(d.id)*1.6)*.6);
   }
+  let userZoomed=false;
+  function fit(){ const nodes=sim.nodes(); if(!nodes.length||!W||!H) return; let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity; for(const n of nodes){ x0=Math.min(x0,n.x); y0=Math.min(y0,n.y); x1=Math.max(x1,n.x); y1=Math.max(y1,n.y); }
+    const pad=60; const k=Math.min(2,Math.max(.25,Math.min((W-pad)/((x1-x0)||1),(H-pad)/((y1-y0)||1)))); const tx=W/2-k*(x0+x1)/2, ty=H/2-k*(y0+y1)/2;
+    svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity.translate(tx,ty).scale(k)); }
   function focus(id){ const n=cache.get(id); if(!n||!svg) return; svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity.translate(W/2-n.x*1.2,H/2-n.y*1.2).scale(1.2)); }
-  return {init,update,resize,focus};
+  return {init,update,resize,focus,fit:()=>{ userZoomed=false; fit(); }};
 })();
 
 /* ---- список ---- */
@@ -571,6 +584,7 @@ $('#roots').addEventListener('click',e=>{ const li=e.target.closest('li[data-id]
 /* ---- панель узла ---- */
 function select(id){ S.sel=id; $('#panel').classList.toggle('on',!!id && S.view!=='add' && S.view!=='agent'); graph.update(); renderPanel(); if(id&&S.view==='map') graph.focus(id); if(id&&S.view!=='map'&&S.view!=='add') go('map'); }
 $('#pClose').onclick=()=>select(null);
+$('#fitBtn').onclick=()=>graph.fit();
 $('#pDel').onclick=()=>{ if(S.sel) delNode(S.sel); };
 $('#pDiag').onclick=()=>{ if(S.sel){ wiz.start(S.sel); go('add'); } };
 function renderPanel(){
